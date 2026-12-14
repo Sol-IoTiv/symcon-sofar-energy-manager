@@ -78,11 +78,13 @@ trait SofarGridCharge
         $job=$plan['job'];
         $this->check($this->snapshot()===$d,'Instabile Ausgangswerte. Erneut prüfen.');
         $save($job); // Persist the original before the first write.
+        $this->stage('Tarifregel 0 aktivieren');
         $this->setRule($job['rule']);
         $d['tou']=$job['rule'];
         $this->check($this->snapshot()===$d,'Regel oder Modus abweichend');
         $this->readyForCharge();
         $this->check(time()<=$until,'Bestätigung abgelaufen');
+        $this->stage('Tarifzeit einschalten');
         $this->writeChecked(0x1110,[1],[1]);
         $job['phase']='running';
         $save($job);
@@ -119,6 +121,7 @@ trait SofarGridCharge
                 'Moduswechsel unbestätigt. Am Gerät prüfen und Stopp manuell bestätigen.');
             $job['phase']='resetMode';
             $save($job);
+            $this->stage('Eigenverbrauch wiederherstellen');
             $this->writeChecked(0x1110,[0],[0]);
         }
         $d=$this->snapshot();
@@ -127,6 +130,7 @@ trait SofarGridCharge
         $this->check($stop || $phase!=='resetRule','Regel unbestätigt. Am Gerät prüfen und Stopp manuell bestätigen.');
         $job['phase']='resetRule';
         $save($job);
+        $this->stage('Tarifregel 0 wiederherstellen');
         $this->setRule($job['old']);
         $d=$this->snapshot();
         $this->check($d['device']===$job['device'] && $d['mode']===0 && $d['tou']===$job['old'],

@@ -54,6 +54,9 @@ class SofarEnergyManager extends IPSModule
         $this->RegisterVariableString('Result','Letzter Schreibtest','',4);
         $this->RegisterVariableString('GridStatus','Einmalige Netzladung','',5);
         if ($this->GetValue('GridStatus')==='') $this->SetValue('GridStatus','Kein Auftrag');
+        $this->RegisterVariableString('WriteTrace','Modbus · Schreibprotokoll','',6);
+        $this->RegisterVariableString('LastFault','Modbus · Letzter Fehler','',7);
+        $this->RegisterVariableString('ReadTrace','Modbus · Letzte manuelle Abfrage','',8);
         $position = 10;
         foreach (self::FIELDS as $key=>[$label,$profile,$integer]) {
             if ($integer) $this->RegisterVariableInteger($key,$label,$profile,$position++);
@@ -216,6 +219,26 @@ class SofarEnergyManager extends IPSModule
         }
     }
 
+    private function recordTrace(SofarDevice $device, string $action, string $fault): void
+    {
+        $write = $device->attemptedWrite() || in_array($action,['GridStart','GridStop','Confirm'],true);
+        if (!$write && $action==='Poll' && $fault==='') return;
+        $names=['GridStart'=>'Netzladung starten','GridStop'=>'Netzladung stoppen',
+            'Poll'=>'Überwachung','Read'=>'Auslesen','Confirm'=>'Einzeltest',
+            'Preview'=>'Vorschau Einzeltest','GridPreview'=>'Vorschau Netzladung'];
+        $line=date('d.m.Y H:i:s').' · '.$names[$action].' · '.
+            ($fault==='' ? 'OK' : 'Fehler · '.$fault).' | '.$device->report();
+        if ($fault!=='') $this->SetValue('LastFault',$line);
+        if ($write) {
+            // Retain a failed start even when a later recovery writes successfully.
+            $history=explode("\n",$this->GetValue('WriteTrace'));
+            array_unshift($history,$line);
+            $this->SetValue('WriteTrace',implode("\n",array_slice(array_filter($history),0,4)));
+        } elseif ($action!=='Poll') {
+            $this->SetValue('ReadTrace',$line);
+        }
+    }
+
     public function RequestAction($Ident, $Value)
     {
         if (!in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
@@ -226,6 +249,7 @@ class SofarEnergyManager extends IPSModule
         }
         $device = new SofarDevice();
         $reading = false;
+        $fault = '';
         $grid = strpos($Ident,'Grid')===0;
         try {
             $saved = $this->ReadAttributeString('ChargeJob');
@@ -258,6 +282,7 @@ class SofarEnergyManager extends IPSModule
                 $this->UpdateFormField('ConfirmCode','value','');
                 $reading = true;
             }
+            $device->stage($device->attemptedWrite() ? 'Abschließende Geräteabfrage' : 'Geräteabfrage');
             $d = $device->snapshot();
             $this->record($device,$d);
             $reading = false;
@@ -282,7 +307,8 @@ class SofarEnergyManager extends IPSModule
             }
         } catch (Throwable $e) {
             $this->SetBuffer('Pending','');
-            $msg = $e->getMessage();
+            $msg = $e instanceof RuntimeException ? $e->getMessage() : 'Interner Fehler · '.get_class($e);
+            $fault = $msg;
             if ($reading) {
                 $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
                 $this->SetStatus(201);
@@ -305,7 +331,13 @@ class SofarEnergyManager extends IPSModule
             if ($Ident !== 'Poll') $this->UpdateFormField('PreviewInfo','caption',$msg);
         } finally {
             $device->close();
-            IPS_SemaphoreLeave($lock);
+            try {
+                $this->recordTrace($device,$Ident,$fault);
+            } catch (Throwable $e) {
+                $this->LogMessage('Modbus-Diagnose konnte nicht gespeichert werden',KL_WARNING);
+            } finally {
+                IPS_SemaphoreLeave($lock);
+            }
         }
     }
 }

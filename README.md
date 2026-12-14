@@ -35,14 +35,35 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 Die Bestätigung verbraucht die Vorschau. Das Modul vergleicht Gerätekennung und Konfigurationsblöcke erneut, prüft den Betriebszustand und sendet höchstens einen FC16-Befehl. Anschließend prüft es Antwort und Registerinhalt per FC03. Es prüft weder die physische Leistungsänderung noch die dauerhafte Speicherung nach Neustart. Bei unklarer Rückmeldung zuerst am Gerät nachsehen. Keine automatische Wiederholung und keine automatische Rückstellung.
 
+## Modbus-Diagnose ab 0.2.1
+
+Unter der Instanz stehen drei Textvariablen. Sie benötigen keine zusätzlichen Geräteabfragen.
+
+- **Modbus · Schreibprotokoll** enthält bis zu vier Aktionen, die jüngste zuerst. Es umfasst Start, Stopp, bestätigte Einzeltests einschließlich gesperrter Versuche und automatische Rückstellungen mit Schreibversuch. Eine erfolgreiche Folgeabfrage löscht die Einträge nicht.
+- **Modbus · Letzter Fehler** zeigt den letzten Fehler einschließlich abgewiesener Eingaben oder fehlgeschlagener Leseabfragen. Ein neuer Fehler ersetzt den vorigen. Bei einer Störung während eines Starts deshalb zusätzlich ins Schreibprotokoll schauen.
+- **Modbus · Letzte manuelle Abfrage** dokumentiert „Jetzt auslesen“ sowie die Vorschauen. Damit lässt sich der Leseweg unabhängig von einem Schreibversuch prüfen.
+
+**So liest man das Protokoll**
+
+| Anzeige | Bedeutung |
+| --- | --- |
+| kein FC16 versucht | Diese Aktion hat keinen Schreibversuch begonnen. Die Vorprüfung, Freigabe und Verbindung prüfen. |
+| FC16 versucht 1, quittiert 0 | Keine passende positive Quittung. Bei einem Verbindungsfehler bleibt die Übernahme offen. Eine Modbus-Ausnahme wird separat mit Code ausgewiesen. |
+| quittiert 1, rückgelesen 0 | Adresse und Anzahl wurden bestätigt. Der anschließende FC03-Vergleich konnte die Sollwerte nicht bestätigen. |
+| quittiert 2, rückgelesen 2 | Beide Blöcke wurden bestätigt. Ladeleistung und SOC separat prüfen. |
+
+TID bezeichnet die Transaktionsnummer innerhalb einer Verbindung. Der Eintrag nennt Arbeitsschritt, Funktionscode, Startadresse und Registeranzahl. „Gesendet“ bezeichnet die lokal an den TCP-Stream übergebenen Bytes. Bei einer unterbrochenen Antwort zeigen MBAP-Kopf oder Antwortdaten, wie viele Bytes des betreffenden Teils eingetroffen sind. Zeiten in ms beziehen sich auf das einzelne Telegramm. Bei abweichenden Steuerwerten erscheinen die ersten Unterschiede mit Register, Soll und Ist. Die Diagnose speichert keine Rohtelegramme, Zugangsdaten, IP-Adressen, Bestätigungscodes oder Seriennummern.
+
+Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und Tarifregel am Gerät kontrollieren und das Protokoll sichern. Keinen Schreibbefehl auf Verdacht wiederholen. Die Diagnose ändert weder die Fristen noch den Ablauf der Rückstellung. Sie kann Fehler aus früheren Modulversionen nicht nachträglich rekonstruieren.
+
 ## Offline-Test
 
 ```sh
-php tests/grid.php
+php tests/diagnostics.php
 ```
 
-Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung.
+Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
 
 ## Protokollgrundlage
 
-SOFAR G3, Tabellen V1.22 und V1.29 sowie Protokollbeschreibung V1.38. Funktionsumfang und Register können je nach Gerät und Firmware abweichen. Siehe [SOFAR Download Center](https://downloads.sofarsolar.eu/?_search=hyd) und [Modbus User Guide](https://manuals.plus/m/2ee9b3a9462f202a1cef6555a4b137a25c9a733051cb8acf25a9c843dbfb73a7).
+SOFAR G3, Tabellen V1.22 und V1.29 sowie Protokollbeschreibung V1.38. Funktionsumfang und Register können je nach Gerät und Firmware abweichen. Siehe [SOFAR Download Center](https://downloads.sofarsolar.eu/?_search=hyd) sowie die [Modbus-Spezifikation, Abschnitt 6.12](https://www.modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf#page=30) und den [Modbus User Guide](https://manuals.plus/m/2ee9b3a9462f202a1cef6555a4b137a25c9a733051cb8acf25a9c843dbfb73a7).

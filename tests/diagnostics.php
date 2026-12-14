@@ -1,0 +1,85 @@
+<?php
+// The fixture mutates responses, never the module's requests. No network used.
+require __DIR__.'/grid.php';
+
+function fakeDevice(): SofarDevice {
+    $dev=new SofarDevice();
+    (new ReflectionProperty($dev,'sock'))->setValue($dev,fopen('fixture://fake','r+'));
+    return $dev;
+}
+function traceCase(callable $change, array $needles, int $writes=1, bool $success=false): array {
+    global $initial,$days;
+    seed(0x1110,[0]);
+    seed(0x1120,$initial['tou']);
+    Fixture::$writes=[];
+    Fixture::$modify=null;
+    $dev=fakeDevice();
+    $plan=$dev->gridPlan($dev->snapshot(),$days);
+    Fixture::$modify=$change;
+    $error='';
+    try {
+        $dev->startGrid($days,$plan['hash'],time()+60,static function($job){});
+    } catch (RuntimeException $e) {
+        $error=$e->getMessage();
+    } finally {
+        Fixture::$modify=null;
+        $dev->close();
+    }
+    $msg=$error.' | '.$dev->report();
+    foreach($needles as $needle) {
+        if (!str_contains($msg,$needle)) throw new Exception('Fehlt '.$needle.' in '.$msg);
+    }
+    ok(count(Fixture::$writes)===$writes && !str_contains($msg,'SP2DEMO') &&
+       (($error==='')===$success),implode(' / ',$needles));
+    return [$dev,$error];
+}
+function onWrite(callable $change): callable {
+    return static fn($q,$r)=>$q['fc']===16 ? $change($r) : $r;
+}
+traceCase(fn($q,$r)=>'', ['Vorprüfung','FC03','MBAP-Kopf 0/7','kein FC16 versucht'],0);
+[$failed,$reason]=traceCase(onWrite(fn($r)=>''),['Tarifregel 0 aktivieren','FC16 (0x10) 0x1120 × 16',
+    'gesendet 45 Byte','MBAP-Kopf 0/7','quittiert 0','nicht erneut senden']);
+traceCase(onWrite(fn($r)=>substr($r,0,3)),['MBAP-Kopf 3/7']);
+traceCase(onWrite(fn($r)=>substr($r,0,9)),['Antwortdaten 2/5']);
+traceCase(onWrite(fn($r)=>substr_replace($r,pack('n',999),0,2)),['Fremde Transaktions-ID 999']);
+traceCase(onWrite(fn($r)=>substr_replace($r,pack('n',1),2,2)),['Protokoll-ID ungleich 0']);
+traceCase(onWrite(fn($r)=>substr_replace($r,pack('n',255),4,2)),['Ungültige MBAP-Länge 255']);
+traceCase(onWrite(fn($r)=>substr_replace($r,chr(3),6,1)),['Geräteadresse abweichend']);
+traceCase(onWrite(fn($r)=>substr_replace($r,chr(6),7,1)),['Falscher Funktionscode 0x06']);
+traceCase(onWrite(fn($r)=>substr_replace($r,pack('nn',0x1110,1),8,4)),['Falsche Quittung 0x1110 × 1']);
+foreach ([2=>'Registeradresse',3=>'Datenwert',6=>'beschäftigt',11=>'Zielgerät'] as $code=>$name) {
+    traceCase(onWrite(fn($r)=>substr($r,0,4).pack('nCCC',3,1,0x90,$code)),
+        [sprintf('Modbus-Ausnahme 0x%02X',$code),$name]);
+}
+traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? '' : $r,
+    ['Rücklesung 1/5','FC03 (0x03) 0x1120','quittiert 1, rückgelesen 0']);
+traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? substr($r,0,-2).pack('n',4) : $r,
+    ['SOFAR 0x112F meldet Fehler 4']);
+traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? substr_replace($r,pack('n',70),17,2) : $r,
+    ['Rücklesung abweichend','0x1124 Soll 80 Ist 70','FC03 5/5']);
+traceCase(fn($q,$r)=>$q['fc']===3 && Fixture::$writes && $q['a']===0x445 ? '' : $r,
+    ['Nachprüfung','0x0445','quittiert 1, rückgelesen 1']);
+traceCase(fn($q,$r)=>$q['fc']===16 && $q['a']===0x1110 ? '' : $r,
+    ['Tarifzeit einschalten','0x1110 × 1','FC16 versucht 2, quittiert 1, rückgelesen 1'],2);
+[$success,$empty]=traceCase(fn($q,$r)=>$r,['Tarifzeit einschalten','0x1110 × 1',
+    'gesendet 15 Byte','FC16 versucht 2, quittiert 2, rückgelesen 2'],2,true);
+
+$record=new ReflectionMethod($module,'recordTrace');
+if (PHP_VERSION_ID < 80100) $record->setAccessible(true);
+$record->invoke($module,$failed,'GridStart',$reason);
+$log=$module->GetValue('WriteTrace');
+$record->invoke($module,fakeDevice(),'Poll','');
+$record->invoke($module,fakeDevice(),'Read','');
+ok($module->GetValue('LastFault')===$log && $module->GetValue('WriteTrace')===$log &&
+   str_contains($module->GetValue('ReadTrace'),'kein FC16 versucht'),'Read and timer preserve failed write');
+$record->invoke($module,$success,'GridStart',$empty);
+ok(str_contains($module->GetValue('WriteTrace'),$reason) &&
+   $module->GetValue('LastFault')===$log,'Success retains prior failure');
+for ($i=0;$i<5;$i++) $record->invoke($module,$success,'GridStart',$empty);
+ok(count(explode("\n",$module->GetValue('WriteTrace')))===4,'History bounded to four actions');
+
+$failure=new ReflectionMethod(SofarDevice::class,'readFailure');
+if (PHP_VERSION_ID < 80100) $failure->setAccessible(true);
+ok($failure->invoke(null,['timed_out'=>true,'eof'=>true])==='Zeitüberschreitung','Timeout has priority over EOF');
+ok($failure->invoke(null,['eof'=>true])==='Verbindung beendet','Peer closed the connection');
+ok($failure->invoke(null,[])==='Lesefehler','Unspecified read failure');

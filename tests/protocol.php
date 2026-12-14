@@ -7,6 +7,7 @@ class Fixture {
     public static array $regs=[];
     public static array $writes=[];
     public static bool $ignore=false;
+    public static $modify=null;
     private string $r='';
     function stream_open($path,$mode,$options,&$opened_path){return true;}
     function stream_eof(){return false;}
@@ -28,6 +29,7 @@ class Fixture {
             }
         } else throw new Exception('Unerwartetes Telegramm');
         $this->r=pack('nnnC',$q['tx'],0,strlen($r)+1,1).$r;
+        if (self::$modify) $this->r=(self::$modify)($q,$this->r);
         return strlen($data);
     }
 }

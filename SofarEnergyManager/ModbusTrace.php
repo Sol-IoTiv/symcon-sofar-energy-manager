@@ -1,0 +1,111 @@
+<?php
+
+/** Per action, record only frame metadata and verified control-register differences. */
+trait SofarModbusTrace
+{
+    private string $stage = 'Vorprüfung';
+    private array $events = [];
+    private int $attempts = 0;
+    private int $acks = 0;
+    private int $verified = 0;
+    private int $reads = 0;
+
+    public function stage(string $name): void
+    {
+        $this->stage = $name;
+    }
+
+    public function attemptedWrite(): bool
+    {
+        return $this->attempts > 0;
+    }
+
+    public function report(): string
+    {
+        $summary = 'FC03 gelesen '.$this->reads.' · ';
+        if (!$this->attempts) $summary .= 'kein FC16 versucht';
+        else {
+            $summary .= sprintf('FC16 versucht %d, quittiert %d, rückgelesen %d',
+                $this->attempts,$this->acks,$this->verified);
+            if ($this->verified < $this->attempts) $summary .= ' · Wirkung prüfen, nicht erneut senden';
+        }
+        return $summary.($this->events ? ' | '.implode(' | ',$this->events) : '');
+    }
+
+    private static function readFailure(array $meta): string
+    {
+        if ($meta['timed_out']??false) return 'Zeitüberschreitung';
+        return ($meta['eof']??false) ? 'Verbindung beendet' : 'Lesefehler';
+    }
+
+    private function receive(int $size, string $part): string
+    {
+        $s='';
+        while (strlen($s)<$size) {
+            $b=@fread($this->sock,$size-strlen($s));
+            if (!is_string($b) || $b==='') {
+                $reason=self::readFailure(stream_get_meta_data($this->sock));
+                throw new RuntimeException(sprintf('%s · %s %d/%d Byte',$reason,$part,strlen($s),$size));
+            }
+            $s.=$b;
+        }
+        return $s;
+    }
+
+    private static function exceptionText(int $code): string
+    {
+        $text=[1=>'Funktion unzulässig',2=>'Registeradresse unzulässig',3=>'Datenwert unzulässig',
+            4=>'Gerätefehler',5=>'Bearbeitung läuft',6=>'Gerät beschäftigt',8=>'Speicherparitätsfehler',
+            10=>'Gateway-Pfad nicht verfügbar',11=>'Zielgerät antwortet dem Gateway nicht'];
+        return sprintf('Modbus-Ausnahme 0x%02X · %s',$code,$text[$code]??'unbekannter Code');
+    }
+
+    private function exchange(string $pdu): string
+    {
+        ['fc'=>$fc,'a'=>$a,'n'=>$n]=unpack('Cfc/na/nn',$pdu);
+        $raw=pack('nnnC',++$this->tx,0,strlen($pdu)+1,$this->unit).$pdu;
+        $frame=sprintf('%s · TID %d FC%02d (0x%02X) 0x%04X × %d',
+            $this->stage,$this->tx,$fc,$fc,$a,$n);
+        $start=microtime(true);
+        $elapsed=static fn()=>sprintf('%.0f ms',(microtime(true)-$start)*1000);
+        if ($fc===16) $this->attempts++;
+        try {
+            $sent=@fwrite($this->sock,$raw);
+            $this->check($sent===strlen($raw),'Senden unvollständig · '.(int)$sent.'/'.strlen($raw).' Byte');
+            $frame.=' · gesendet '.$sent.' Byte';
+            $h=unpack('ntx/nprotocol/nlength/Cunit',$this->receive(7,'MBAP-Kopf'));
+            $this->check($h['tx']===$this->tx,'Fremde Transaktions-ID '.$h['tx']);
+            $this->check($h['protocol']===0,'Protokoll-ID ungleich 0');
+            $this->check($h['unit']===$this->unit,'Geräteadresse abweichend');
+            $this->check($h['length']>=3 && $h['length']<=254,'Ungültige MBAP-Länge '.$h['length']);
+            $resp=$this->receive($h['length']-1,'Antwortdaten');
+            if (ord($resp[0])===($fc|128)) {
+                $this->check(strlen($resp)===2,'Fehlerantwort mit falscher Länge');
+                throw new RuntimeException(self::exceptionText(ord($resp[1])));
+            }
+            $this->check(ord($resp[0])===$fc,sprintf('Falscher Funktionscode 0x%02X',ord($resp[0])));
+            if ($fc===16) {
+                $this->check(strlen($resp)===5,'Schreibantwort '.strlen($resp).'/5 Byte');
+                $echo=unpack('na/nn',substr($resp,1));
+                $this->check($resp===substr($pdu,0,5),
+                    sprintf('Falsche Quittung 0x%04X × %d',$echo['a'],$echo['n']));
+                $this->acks++;
+                $this->events[]=$frame.' · quittiert in '.$elapsed();
+            } else {
+                $this->check(ord($resp[1])===2*$n && strlen($resp)===2+2*$n,
+                    sprintf('Lesedaten %d/%d Byte, angekündigt %d',strlen($resp)-2,2*$n,ord($resp[1])));
+                $this->reads++;
+                if ($this->attempts===0 && $this->reads===1) $this->events[]=$frame.' · OK in '.$elapsed();
+            }
+            return $resp;
+        } catch (RuntimeException $e) {
+            throw new RuntimeException($frame.' · '.$e->getMessage().' · '.$elapsed(),0,$e);
+        }
+    }
+
+    public function read(int $address, int $count): array
+    {
+        $r=$this->exchange(pack('Cnn',3,$address,$count));
+        return array_values(unpack('n*',substr($r,2)));
+    }
+}

@@ -130,6 +130,10 @@
         },
         {
             "type": "Label",
+            "caption": "Diagnose unter der Instanz · Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
+        },
+        {
+            "type": "Label",
             "caption": "Einmalige Netzladung · 80 % Ziel · 1.000 W"
         },
         {

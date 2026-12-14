@@ -3,6 +3,7 @@
 require __DIR__.'/protocol.php';
 class IPSModule {
     public $fields=[], $variables=[], $attributes=[], $buffers=[], $enabled=true, $ms=0;
+    function GetValue($k){return $this->variables[$k]??'';}
     function SetValue($k,$v){$this->variables[$k]=$v;}
     function SetBuffer($k,$v){$this->buffers[$k]=$v;}
     function UpdateFormField($k,$field,$value){$this->fields[$k]=$value;}

@@ -1,11 +1,12 @@
 <?php
 
 require_once __DIR__.'/GridCharge.php';
+require_once __DIR__.'/ModbusTrace.php';
 
 /** Modbus TCP for the checked HYD SP2 generation. No arbitrary write API. */
 final class SofarDevice
 {
-    use SofarGridCharge;
+    use SofarGridCharge, SofarModbusTrace;
 
     private int $unit = 1;
     const MODES = [0=>'Eigenverbrauch',1=>'Tarifzeit',2=>'Zeitplan',3=>'Passiv',4=>'Spitzenkappung',5=>'Insel',6=>'Generator'];
@@ -18,36 +19,13 @@ final class SofarDevice
         $this->check((bool)filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4), 'Gateway-Adresse ungültig');
         $this->check($port >= 1 && $port <= 65535 && $unit >= 1 && $unit <= 247, 'Port oder Unit ungültig');
         $this->unit = $unit;
+        $start=microtime(true);
         $this->sock = @stream_socket_client("tcp://".$host.":".$port, $eno, $error, 3);
-        $this->check(is_resource($this->sock), 'Keine Antwort vom Gateway');
+        $this->check(is_resource($this->sock), sprintf('TCP-Verbindung fehlgeschlagen · Fehler %d · %.0f ms',$eno,(microtime(true)-$start)*1000));
         stream_set_timeout($this->sock, 3);
     }
     function close(): void {
         if (is_resource($this->sock)) fclose($this->sock);
-    }
-    private function receive(int $size): string {
-        $s='';
-        while (strlen($s)<$size) {
-            $b=fread($this->sock,$size-strlen($s));
-            $this->check(is_string($b) && $b!=='','Antwort fehlt oder ist unvollständig');
-            $s.=$b;
-        }
-        return $s;
-    }
-    private function exchange(string $pdu): string {
-        $raw=pack('nnnC',++$this->tx,0,strlen($pdu)+1,$this->unit).$pdu;
-        $this->check(fwrite($this->sock,$raw)===strlen($raw),'Übertragung unvollständig');
-        $h=unpack('ntx/nprotocol/nlength/Cunit',$this->receive(7));
-        $this->check($h['tx']===$this->tx && !$h['protocol'] && $h['unit']===$this->unit && $h['length']>=3 && $h['length']<=254,'Modbus-Kopf ungültig');
-        $resp=$this->receive($h['length']-1);
-        if (ord($resp[0])===(ord($pdu[0])|128)) throw new RuntimeException('Modbus-Ausnahme '.ord($resp[1]));
-        $this->check($resp[0]===$pdu[0],'Falscher Funktionscode');
-        return $resp;
-    }
-    function read(int $address, int $count): array {
-        $r=$this->exchange(pack('Cnn',3,$address,$count));
-        $this->check(ord($r[1])===2*$count && strlen($r)===2+2*$count,'Ungültige Registeranzahl');
-        return array_values(unpack('n*',substr($r,2)));
     }
     function snapshot(): array {
         $identity=pack('n*',...$this->read(0x445,22));
@@ -171,6 +149,7 @@ final class SofarDevice
         $state = $this->read(0x0404,1)[0];
         $this->check(in_array($state,[0,2],true),'Wechselrichter nicht in Warte- oder Netzbetrieb');
         $this->check($until >= time() && $until <= time()+60,'Vorschau abgelaufen');
+        $this->stage('Einzeltest');
         $this->writeChecked($a,$plan['words'],$plan['expected']);
         return 'Rücklesung bestätigt · '.$plan['label'];
     }
@@ -182,14 +161,27 @@ final class SofarDevice
             || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1),
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
-        $response = $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
-        $this->check($response === $header,'Schreibantwort unklar. Istwerte prüfen.');
-        for ($i=0; $i<5; $i++) {
+        $step=$this->stage;
+        $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
+        for ($i=1; $i<=5; $i++) {
             usleep(500000);
+            $this->stage($step.' · Rücklesung '.$i.'/5');
             $actual = $this->read($a,$n);
-            if ($n>1 && $actual[15]>1) throw new RuntimeException('Sofar meldet Fehler '.$actual[15]);
-            if ($actual === $expected) return;
+            if ($n>1 && $actual[15]>1) {
+                throw new RuntimeException($this->stage.' · SOFAR 0x112F meldet Fehler '.$actual[15]);
+            }
+            if ($actual === $expected) {
+                $this->verified++;
+                $this->events[]=sprintf('FC03 0x%04X × %d · Sollwerte bestätigt bei %d/5',$a,$n,$i);
+                $this->stage($step.' · Nachprüfung');
+                return;
+            }
+            $diff=[];
+            foreach ($expected as $j=>$v) {
+                if ($actual[$j]!==$v) $diff[]=sprintf('0x%04X Soll %d Ist %d',$a+$j,$v,$actual[$j]);
+            }
+            if ($i===1 || $i===5) $this->events[]='FC03 '.$i.'/5 · '.implode(', ',array_slice($diff,0,4));
         }
-        throw new RuntimeException('Rücklesung abweichend. Am Gerät prüfen.');
+        throw new RuntimeException($step.' · Rücklesung abweichend nach 5 Prüfungen · '.$diff[0].'. Am Gerät prüfen.');
     }
 }
