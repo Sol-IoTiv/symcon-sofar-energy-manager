@@ -26,6 +26,7 @@ class SofarEnergyManager extends IPSModule
     public function Create()
     {
         parent::Create();
+        $this->RegisterAttributeString('ChargeJob','');
         $this->RegisterPropertyString('Host','');
         $this->RegisterPropertyInteger('Port',502);
         $this->RegisterPropertyInteger('Unit',1);
@@ -51,6 +52,8 @@ class SofarEnergyManager extends IPSModule
         $this->RegisterVariableInteger('LastRead','Letzte erfolgreiche Abfrage','~UnixTimestamp',2);
         $this->RegisterVariableString('SourceState','Messquellen bei der letzten Prüfung','',3);
         $this->RegisterVariableString('Result','Letzter Schreibtest','',4);
+        $this->RegisterVariableString('GridStatus','Einmalige Netzladung','',5);
+        if ($this->GetValue('GridStatus')==='') $this->SetValue('GridStatus','Kein Auftrag');
         $position = 10;
         foreach (self::FIELDS as $key=>[$label,$profile,$integer]) {
             if ($integer) $this->RegisterVariableInteger($key,$label,$profile,$position++);
@@ -67,7 +70,7 @@ class SofarEnergyManager extends IPSModule
     public function ApplyChanges()
     {
         parent::ApplyChanges();
-        $this->SetTimerInterval('ConfigRead',0);
+        $this->SetTimerInterval('ConfigRead',$this->ReadAttributeString('ChargeJob')!=='' ? 60000 : 0);
         $this->SetBuffer('Pending','');
         $this->setupFields();
         foreach ($this->sources() as $id=>$key) {
@@ -103,7 +106,7 @@ class SofarEnergyManager extends IPSModule
             $this->SetStatus(202);
             return;
         }
-        $this->SetTimerInterval('ConfigRead',$interval===0 ? 0 : max(10,$interval)*1000);
+        $this->schedule($this->ReadAttributeString('ChargeJob')!=='');
         $this->SetValue('Connection','Bereit für Abfrage');
         $this->SetStatus(102);
     }
@@ -158,9 +161,64 @@ class SofarEnergyManager extends IPSModule
         $this->SetStatus(102);
     }
 
+    private function schedule(bool $active): void
+    {
+        $interval = $this->ReadPropertyInteger('Interval');
+        $seconds = $interval===0 ? 0 : max(10,$interval);
+        if ($active) $seconds = min(60,$seconds ?: 60);
+        $this->SetTimerInterval('ConfigRead',$seconds*1000);
+    }
+
+    private function saveCharge(array $job): void
+    {
+        $encoded=$job ? json_encode($job,JSON_THROW_ON_ERROR) : '';
+        $this->WriteAttributeString('ChargeJob',$encoded);
+        if ($this->ReadAttributeString('ChargeJob')!==$encoded) throw new RuntimeException('Auftrag nicht gespeichert');
+        $this->schedule((bool)$job);
+    }
+
+    private function gridAction(SofarDevice $device, string $action, $value, $pending, array $job): void
+    {
+        $save = function(array $data) { $this->saveCharge($data); };
+        if ($action==='GridPreview') {
+            $device->check(!$job && in_array($value,[0,1,'0','1'],true),'Laufenden Auftrag oder Endtag prüfen');
+            $plan = $device->gridPlan($device->snapshot(),(int)$value);
+            $msg = $plan['label'];
+            $this->UpdateFormField('GridOtherRulesOff','value',false);
+            $this->SetValue('GridStatus','Nur Vorschau · '.$msg.' · kein Start');
+            if ($this->ReadPropertyBoolean('ManualTests')) {
+                $code = (string)random_int(100000,999999);
+                $this->SetBuffer('Pending',json_encode(['grid'=>(int)$value,'hash'=>$plan['hash'],
+                    'until'=>time()+60,'code'=>$code]));
+                $msg.=' · Startcode '.$code.' · 60 Sekunden';
+            } else $msg.=' · Nur Vorschau';
+            $this->UpdateFormField('GridCode','value','');
+            $this->UpdateFormField('GridInfo','caption',$msg);
+            return;
+        }
+        if ($action==='GridStart') {
+            $args = json_decode((string)$value,true);
+            $device->check(!$job && $this->ReadPropertyBoolean('ManualTests'),'Start gesperrt oder Auftrag aktiv');
+            $device->check(is_array($pending) && isset($pending['grid']) && $pending['until']>=time()
+                && ($args[0]??null)===$pending['grid'] && is_string($args[1]??null)
+                && hash_equals($pending['code'],$args[1]),'Vorschau, Endtag oder Startcode ungültig');
+            $device->check(($args[2]??false)===true,'Zuerst weitere Tarifregeln prüfen');
+            $msg = $device->startGrid($pending['grid'],$pending['hash'],$pending['until'],$save);
+        } else {
+            $device->check($job && in_array($action,['Poll','GridStop'],true),'Kein aktiver Ladeauftrag');
+            $msg = $device->watchGrid($job,$action==='GridStop',$save);
+        }
+        $this->SetValue('GridStatus',date('d.m. H:i:s').' · '.$msg);
+        if ($action!=='Poll' || $this->ReadAttributeString('ChargeJob')==='') {
+            $this->LogMessage($msg,KL_MESSAGE);
+            $this->UpdateFormField('GridCode','value','');
+            $this->UpdateFormField('GridInfo','caption',$msg);
+        }
+    }
+
     public function RequestAction($Ident, $Value)
     {
-        if (!in_array($Ident,['Poll','Read','Preview','Confirm'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
+        if (!in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
         $lock = 'SFEM.'.$this->InstanceID;
         if (!IPS_SemaphoreEnter($lock,1000)) {
             if ($Ident !== 'Poll') echo 'Geräteabfrage läuft. Bitte erneut versuchen.';
@@ -168,18 +226,29 @@ class SofarEnergyManager extends IPSModule
         }
         $device = new SofarDevice();
         $reading = false;
+        $grid = strpos($Ident,'Grid')===0;
         try {
+            $saved = $this->ReadAttributeString('ChargeJob');
+            $job = $saved==='' ? [] : json_decode($saved,true,512,JSON_THROW_ON_ERROR);
+            $grid = $grid || ($job && $Ident==='Poll');
+            $device->check(!$job || in_array($Ident,['Read','Poll','GridStop'],true),'Zuerst Netzladung beenden');
             $pending = json_decode($this->GetBuffer('Pending'),true);
             if ($Ident !== 'Poll') $this->SetBuffer('Pending','');
             if ($Ident === 'Confirm') {
                 $device->check($this->ReadPropertyBoolean('ManualTests'),'Schreibtests sind gesperrt');
                 $args = json_decode((string)$Value,true);
-                $device->check(is_array($pending) && ($pending['until']??0)>=time() &&
+                $device->check(is_array($pending) && isset($pending['input']) && ($pending['until']??0)>=time() &&
                     ($args[0]??null)===$pending['input'] && is_string($args[1]??null) &&
                     hash_equals($pending['code'],$args[1]),'Code, Eingabe oder Frist ungültig. Neue Vorschau erforderlich.');
             }
             $reading = true;
             $device->connect($this->ReadPropertyString('Host'),$this->ReadPropertyInteger('Port'),$this->ReadPropertyInteger('Unit'));
+            if ($grid) {
+                $reading = false;
+                $this->gridAction($device,$Ident,$Value,$pending,$job);
+                if ($Ident==='GridPreview') return;
+                $reading = true;
+            }
             if ($Ident === 'Confirm') {
                 $reading = false;
                 $result = $device->confirm($pending['input'],$pending['hash'],$pending['until']);
@@ -217,6 +286,16 @@ class SofarEnergyManager extends IPSModule
             if ($reading) {
                 $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
                 $this->SetStatus(201);
+            }
+            if ($grid) {
+                if ($Ident==='GridPreview' && empty($job)) {
+                    $this->SetValue('GridStatus','Vorschau nicht möglich · '.$msg);
+                } elseif ($Ident!=='GridPreview') {
+                    $this->SetValue('GridStatus',date('d.m. H:i:s').' · Prüfen · '.$msg);
+                    $this->LogMessage('Netzladung · '.$msg,KL_WARNING);
+                }
+                $this->UpdateFormField('GridInfo','caption',$msg);
+                return;
             }
             if ($Ident === 'Confirm') {
                 $msg = 'Test prüfen · keine automatische Wiederholung · '.$msg;

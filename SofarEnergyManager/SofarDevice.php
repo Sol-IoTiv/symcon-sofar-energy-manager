@@ -1,8 +1,12 @@
 <?php
 
+require_once __DIR__.'/GridCharge.php';
+
 /** Modbus TCP for the checked HYD SP2 generation. No arbitrary write API. */
 final class SofarDevice
 {
+    use SofarGridCharge;
+
     private int $unit = 1;
     const MODES = [0=>'Eigenverbrauch',1=>'Tarifzeit',2=>'Zeitplan',3=>'Passiv',4=>'Spitzenkappung',5=>'Insel',6=>'Generator'];
     private $sock;
@@ -167,14 +171,24 @@ final class SofarDevice
         $state = $this->read(0x0404,1)[0];
         $this->check(in_array($state,[0,2],true),'Wechselrichter nicht in Warte- oder Netzbetrieb');
         $this->check($until >= time() && $until <= time()+60,'Vorschau abgelaufen');
+        $this->writeChecked($a,$plan['words'],$plan['expected']);
+        return 'Rücklesung bestätigt · '.$plan['label'];
+    }
+
+    private function writeChecked(int $a, array $words, array $expected): void
+    {
+        $n=count($words);
+        $this->check(($a===0x1110 && $n===1 && in_array($words[0],[0,1,2,4],true))
+            || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1),
+            'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
-        $response = $this->exchange($header.pack('C',2*$n).pack('n*',...$plan['words']));
+        $response = $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
         $this->check($response === $header,'Schreibantwort unklar. Istwerte prüfen.');
         for ($i=0; $i<5; $i++) {
             usleep(500000);
             $actual = $this->read($a,$n);
             if ($n>1 && $actual[15]>1) throw new RuntimeException('Sofar meldet Fehler '.$actual[15]);
-            if ($actual === $plan['expected']) return 'Rücklesung bestätigt · '.$plan['label'];
+            if ($actual === $expected) return;
         }
         throw new RuntimeException('Rücklesung abweichend. Am Gerät prüfen.');
     }
