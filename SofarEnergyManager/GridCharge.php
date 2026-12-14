@@ -61,12 +61,12 @@ trait SofarGridCharge
                 ' · Regel 0 vorübergehend aktiv, Eigenverbrauch → Tarifzeit → Eigenverbrauch'];
     }
 
-    private function setRule(array $rule): void
+    private function setRule(array $rule, array $before): void
     {
         $this->check(count($rule)===16 && $rule[0]===0 && $rule[15]===0,'Ungültige Regel');
         $words=$rule;
         $words[15]=1;
-        $this->writeChecked(0x1120,$words,$rule);
+        $this->writeChecked(0x1120,$words,$rule,$before);
     }
 
     public function startGrid(int $days, string $hash, int $until, callable $save): string
@@ -79,13 +79,13 @@ trait SofarGridCharge
         $this->check($this->snapshot()===$d,'Instabile Ausgangswerte. Erneut prüfen.');
         $save($job); // Persist the original before the first write.
         $this->stage('Tarifregel 0 aktivieren');
-        $this->setRule($job['rule']);
+        $this->setRule($job['rule'],$d);
         $d['tou']=$job['rule'];
         $this->check($this->snapshot()===$d,'Regel oder Modus abweichend');
         $this->readyForCharge();
         $this->check(time()<=$until,'Bestätigung abgelaufen');
         $this->stage('Tarifzeit einschalten');
-        $this->writeChecked(0x1110,[1],[1]);
+        $this->writeChecked(0x1110,[1],[1],$d);
         $job['phase']='running';
         $save($job);
         return 'Netzladung angefordert · '.$plan['label'];
@@ -122,7 +122,7 @@ trait SofarGridCharge
             $job['phase']='resetMode';
             $save($job);
             $this->stage('Eigenverbrauch wiederherstellen');
-            $this->writeChecked(0x1110,[0],[0]);
+            $this->writeChecked(0x1110,[0],[0],$d);
         }
         $d=$this->snapshot();
         $this->check($d['device']===$job['device'] && $d['mode']===0 && $d['tou']===$job['rule'],
@@ -131,7 +131,7 @@ trait SofarGridCharge
         $job['phase']='resetRule';
         $save($job);
         $this->stage('Tarifregel 0 wiederherstellen');
-        $this->setRule($job['old']);
+        $this->setRule($job['old'],$d);
         $d=$this->snapshot();
         $this->check($d['device']===$job['device'] && $d['mode']===0 && $d['tou']===$job['old'],
             'Rückstellung prüfen');

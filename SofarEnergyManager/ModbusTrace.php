@@ -1,5 +1,8 @@
 <?php
 
+/** Only a timeout before the very first reply byte qualifies for verification. */
+final class SofarEmptyReplyTimeout extends RuntimeException {}
+
 /** Per action, record only frame metadata and verified control-register differences. */
 trait SofarModbusTrace
 {
@@ -44,8 +47,12 @@ trait SofarModbusTrace
         while (strlen($s)<$size) {
             $b=@fread($this->sock,$size-strlen($s));
             if (!is_string($b) || $b==='') {
-                $reason=self::readFailure(stream_get_meta_data($this->sock));
-                throw new RuntimeException(sprintf('%s · %s %d/%d Byte',$reason,$part,strlen($s),$size));
+                $meta=stream_get_meta_data($this->sock);
+                $message=sprintf('%s · %s %d/%d Byte',self::readFailure($meta),$part,strlen($s),$size);
+                if (($meta['timed_out']??false) && $part==='MBAP-Kopf' && $s==='') {
+                    throw new SofarEmptyReplyTimeout($message);
+                }
+                throw new RuntimeException($message);
             }
             $s.=$b;
         }
@@ -99,7 +106,11 @@ trait SofarModbusTrace
             }
             return $resp;
         } catch (RuntimeException $e) {
-            throw new RuntimeException($frame.' · '.$e->getMessage().' · '.$elapsed(),0,$e);
+            $message=$frame.' · '.$e->getMessage().' · '.$elapsed();
+            if ($fc===16 && $e instanceof SofarEmptyReplyTimeout) {
+                throw new SofarEmptyReplyTimeout($message,0,$e);
+            }
+            throw new RuntimeException($message,0,$e);
         }
     }
 

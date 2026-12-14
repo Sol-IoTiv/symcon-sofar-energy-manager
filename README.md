@@ -35,6 +35,16 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 Die Bestätigung verbraucht die Vorschau. Das Modul vergleicht Gerätekennung und Konfigurationsblöcke erneut, prüft den Betriebszustand und sendet höchstens einen FC16-Befehl. Anschließend prüft es Antwort und Registerinhalt per FC03. Es prüft weder die physische Leistungsänderung noch die dauerhafte Speicherung nach Neustart. Bei unklarer Rückmeldung zuerst am Gerät nachsehen. Keine automatische Wiederholung und keine automatische Rückstellung.
 
+## Rücklesung bei fehlender Quittung ab 0.2.2
+
+Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Nur wenn das Zeitlimit von drei Sekunden ohne ein einziges Antwortbyte abläuft, schließt es die alte TCP-Verbindung und verbindet sich einmal neu. Dann liest es über FC03 die Gerätekennung, Protokollversion und Konfiguration. Der Schreibbefehl wird dabei **kein zweites Mal gesendet**.
+
+- Beim Tarifblock müssen alle 16 Wörter einschließlich des zurückgesetzten Übernahmeflags exakt stimmen. Beim Moduswechsel wird der neue Modus geprüft. Die anderen ausgelesenen Einstellungen müssen jeweils unverändert sein.
+- Bei vollständiger Übereinstimmung zeigt das Schreibprotokoll „vollständig bestätigt ohne Quittung“. Nur ein bereits bestätigter Auftrag kann damit den nächsten Schritt erreichen. Vor dem Wechsel auf Tarifzeit gelten weiterhin die Prüfung des Betriebszustands, der Batterie und der Bestätigungsfrist.
+- Bei Teilantwort, Gerätefehler, Verbindungsabbruch, unerwarteter Quittung oder Abweichung bricht der Schritt ab. Ein begonnener Ladeauftrag bleibt unter Überwachung. Die nächste Prüfung kann den ursprünglichen Zustand bestätigen oder die gesicherten Einstellungen unter den bisherigen Bedingungen wiederherstellen. Ein Einzeltest hat keine automatische Rückstellung.
+
+Dies gilt auch beim Rückwechsel in den Eigenverbrauch und beim Wiederherstellen der Tarifregel. Jeder dieser Schritte hat einen eigenen Sollwert. Für die tatsächliche Ladeleistung weiterhin die Batteriemesswerte prüfen.
+
 ## Modbus-Diagnose ab 0.2.1
 
 Unter der Instanz stehen drei Textvariablen. Sie benötigen keine zusätzlichen Geräteabfragen.
@@ -48,11 +58,12 @@ Unter der Instanz stehen drei Textvariablen. Sie benötigen keine zusätzlichen 
 | Anzeige | Bedeutung |
 | --- | --- |
 | kein FC16 versucht | Diese Aktion hat keinen Schreibversuch begonnen. Die Vorprüfung, Freigabe und Verbindung prüfen. |
-| FC16 versucht 1, quittiert 0 | Keine passende positive Quittung. Bei einem Verbindungsfehler bleibt die Übernahme offen. Eine Modbus-Ausnahme wird separat mit Code ausgewiesen. |
+| versucht 1, quittiert 0, rückgelesen 0 | Keine bestätigte Übernahme. Die letzte Fehlermeldung und den Istzustand prüfen. |
+| versucht 2, quittiert 0, rückgelesen 2 | Beide Sollzustände wurden nach Neuverbindung bestätigt. Die Quittungen fehlten. |
 | quittiert 1, rückgelesen 0 | Adresse und Anzahl wurden bestätigt. Der anschließende FC03-Vergleich konnte die Sollwerte nicht bestätigen. |
 | quittiert 2, rückgelesen 2 | Beide Blöcke wurden bestätigt. Ladeleistung und SOC separat prüfen. |
 
-TID bezeichnet die Transaktionsnummer innerhalb einer Verbindung. Der Eintrag nennt Arbeitsschritt, Funktionscode, Startadresse und Registeranzahl. „Gesendet“ bezeichnet die lokal an den TCP-Stream übergebenen Bytes. Bei einer unterbrochenen Antwort zeigen MBAP-Kopf oder Antwortdaten, wie viele Bytes des betreffenden Teils eingetroffen sind. Zeiten in ms beziehen sich auf das einzelne Telegramm. Bei abweichenden Steuerwerten erscheinen die ersten Unterschiede mit Register, Soll und Ist. Die Diagnose speichert keine Rohtelegramme, Zugangsdaten, IP-Adressen, Bestätigungscodes oder Seriennummern.
+TID bezeichnet die Transaktionsnummer innerhalb der Aktion. Der Eintrag nennt Arbeitsschritt, Funktionscode, Startadresse und Registeranzahl. „Gesendet“ bezeichnet die lokal an den TCP-Stream übergebenen Bytes. Bei einer unterbrochenen Antwort zeigen MBAP-Kopf oder Antwortdaten, wie viele Bytes des betreffenden Teils eingetroffen sind. Zeiten in ms beziehen sich auf das einzelne Telegramm. Bei abweichenden Steuerwerten erscheinen die ersten Unterschiede mit Register, Soll und Ist. Die Diagnose speichert keine Rohtelegramme, Zugangsdaten, IP-Adressen, Bestätigungscodes oder Seriennummern.
 
 Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und Tarifregel am Gerät kontrollieren und das Protokoll sichern. Keinen Schreibbefehl auf Verdacht wiederholen. Die Diagnose ändert weder die Fristen noch den Ablauf der Rückstellung. Sie kann Fehler aus früheren Modulversionen nicht nachträglich rekonstruieren.
 
@@ -63,6 +74,8 @@ php tests/diagnostics.php
 ```
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
+
+Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Der Test simuliert auch einen vollständigen Start und die Rückstellung bei 80 % ohne eine einzige Schreibquittung.
 
 ## Protokollgrundlage
 

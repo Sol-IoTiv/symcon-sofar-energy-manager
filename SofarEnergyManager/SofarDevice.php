@@ -8,6 +8,8 @@ final class SofarDevice
 {
     use SofarGridCharge, SofarModbusTrace;
 
+    private string $host;
+    private int $port;
     private int $unit = 1;
     const MODES = [0=>'Eigenverbrauch',1=>'Tarifzeit',2=>'Zeitplan',3=>'Passiv',4=>'Spitzenkappung',5=>'Insel',6=>'Generator'];
     private $sock;
@@ -18,6 +20,8 @@ final class SofarDevice
     function connect(string $host, int $port, int $unit): void {
         $this->check((bool)filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4), 'Gateway-Adresse ungültig');
         $this->check($port >= 1 && $port <= 65535 && $unit >= 1 && $unit <= 247, 'Port oder Unit ungültig');
+        $this->host = $host;
+        $this->port = $port;
         $this->unit = $unit;
         $start=microtime(true);
         $this->sock = @stream_socket_client("tcp://".$host.":".$port, $eno, $error, 3);
@@ -141,7 +145,8 @@ final class SofarDevice
     /** Re-check the whole preview. A timeout never causes a second write. */
     function confirm(array $input, string $hash, int $until): string
     {
-        $plan = $this->plan($this->snapshot(),$input);
+        $before = $this->snapshot();
+        $plan = $this->plan($before,$input);
         $this->check(hash_equals($plan['hash'],$hash),'Gerät oder Einstellungen geändert. Neue Vorschau nötig.');
         $a = $plan['address'];
         $n = count($plan['words']);
@@ -150,19 +155,49 @@ final class SofarDevice
         $this->check(in_array($state,[0,2],true),'Wechselrichter nicht in Warte- oder Netzbetrieb');
         $this->check($until >= time() && $until <= time()+60,'Vorschau abgelaufen');
         $this->stage('Einzeltest');
-        $this->writeChecked($a,$plan['words'],$plan['expected']);
+        $this->writeChecked($a,$plan['words'],$plan['expected'],$before);
         return 'Rücklesung bestätigt · '.$plan['label'];
     }
 
-    private function writeChecked(int $a, array $words, array $expected): void
+    // Never replay FC16. Verify the whole postcondition on a fresh socket once.
+    private function verifyAfterTimeout(int $a, array $expected, array $before): void
+    {
+        $this->stage($this->stage.' · Prüfung nach Zeitüberschreitung');
+        $this->close();
+        $this->connect($this->host,$this->port,$this->unit);
+        $this->events[]='Neue TCP-Verbindung · nur FC03 zur Prüfung';
+        $after=$this->snapshot();
+        $this->check($after['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
+        $actual=$a===0x1110 ? [$after['mode']] : $after['tou'];
+        foreach ($expected as $j=>$word) {
+            $this->check($actual[$j]===$word,
+                sprintf('Rücklesung nach Zeitüberschreitung abweichend · 0x%04X Soll %d Ist %d',
+                    $a+$j,$word,$actual[$j]));
+        }
+        if ($a===0x1110) $before['mode']=$expected[0];
+        else $before['tou']=$expected;
+        $this->check($after===$before,'Weitere Einstellungen nach Neuverbindung geändert');
+        $this->verified++;
+        $this->events[]=sprintf('FC03 0x%04X × %d · vollständig bestätigt ohne Quittung',$a,count($expected));
+    }
+
+    private function writeChecked(int $a, array $words, array $expected, array $before): void
     {
         $n=count($words);
+        $this->check(count($expected)===$n,'Unvollständige Prüfdaten');
         $this->check(($a===0x1110 && $n===1 && in_array($words[0],[0,1,2,4],true))
             || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1),
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
         $step=$this->stage;
-        $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
+        try {
+            $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
+        } catch (SofarEmptyReplyTimeout $timeout) {
+            $this->events[]=$timeout->getMessage();
+            $this->verifyAfterTimeout($a,$expected,$before);
+            $this->stage($step.' · Nachprüfung');
+            return;
+        }
         for ($i=1; $i<=5; $i++) {
             usleep(500000);
             $this->stage($step.' · Rücklesung '.$i.'/5');
