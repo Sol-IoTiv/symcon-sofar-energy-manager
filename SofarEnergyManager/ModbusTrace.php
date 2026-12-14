@@ -13,6 +13,56 @@ trait SofarModbusTrace
     private int $verified = 0;
     private int $reads = 0;
 
+    private string $mismatch = '';
+
+    // Only configuration words from snapshot(). Never serialize the identity or its hash.
+    private const BLOCKS = [
+        'mode'   => [0x1110,'Betriebsart'],
+        'timing' => [0x1111,'Zeitplan'],
+        'tou'    => [0x1120,'Tarifregel'],
+        'peak'   => [0x1130,'Spitzenkappung'],
+        'bat'    => [0x1044,'Batterie']
+    ];
+
+    public function registerMismatch(): string
+    {
+        return $this->mismatch;
+    }
+
+    /** Describe the values already in memory, without a second read or a new decision. */
+    private function failComparison(string $reason, array $before, array $expected, array $actual): void
+    {
+        $diff=[];
+        $matched=[];
+        if (isset($expected['device']) && $expected['device']!==$actual['device']) {
+            $diff[]='Gerätekennung abweichend · Identitätsdaten ausgeblendet';
+        } else {
+            foreach (self::BLOCKS as $key=>[$base,$label]) {
+                if (!isset($expected[$key])) continue;
+                $old=(array)$before[$key];
+                $read=(array)$actual[$key];
+                foreach ((array)$expected[$key] as $i=>$target) {
+                    if ($read[$i]===$target && $old[$i]===$target) continue;
+                    $addr=$base+$i;
+                    $line=sprintf('0x%04X (%d) · %s · vorher %d · Soll %d · Ist %d',
+                        $addr,$addr,$label,$old[$i],$target,$read[$i]);
+                    if ($read[$i]!==$target) $diff[]=$line;
+                    else $matched[]=$line;
+                }
+            }
+        }
+        if (!$diff) $diff[]='Vergleich abweichend · kein einzelnes Register zuordenbar';
+        $this->mismatch=$this->stage.' · '.$reason."\n".implode("\n",$diff);
+        if ($matched) $this->mismatch.="\nWie angefordert geändert\n".implode("\n",$matched);
+        $more=count($diff)>1 ? ' · weitere Abweichungen '.(count($diff)-1) : '';
+        throw new RuntimeException($reason.' · '.$diff[0].$more);
+    }
+
+    private function requireSnapshot(array $before, array $expected, array $actual, string $reason): void
+    {
+        if ($actual!==$expected) $this->failComparison($reason,$before,$expected,$actual);
+    }
+
     public function stage(string $name): void
     {
         $this->stage = $name;

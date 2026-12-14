@@ -76,12 +76,13 @@ trait SofarGridCharge
         $this->check(hash_equals($plan['hash'],$hash) && time()<=$until && $until<=time()+60,
             'Vorschau abgelaufen oder Geräteeinstellungen geändert');
         $job=$plan['job'];
-        $this->check($this->snapshot()===$d,'Instabile Ausgangswerte. Erneut prüfen.');
+        $this->requireSnapshot($d,$d,$this->snapshot(),'Instabile Ausgangswerte. Erneut prüfen.');
         $save($job); // Persist the original before the first write.
         $this->stage('Tarifregel 0 aktivieren');
         $this->setRule($job['rule'],$d);
+        $before=$d;
         $d['tou']=$job['rule'];
-        $this->check($this->snapshot()===$d,'Regel oder Modus abweichend');
+        $this->requireSnapshot($before,$d,$this->snapshot(),'Regel oder Modus abweichend');
         $this->readyForCharge();
         $this->check(time()<=$until,'Bestätigung abgelaufen');
         $this->stage('Tarifzeit einschalten');
@@ -115,7 +116,7 @@ trait SofarGridCharge
             }
         } elseif ($phase==='running') $why='Eigenverbrauch erkannt';
         elseif ($phase!=='arming') $why='Rückstellung';
-        $this->check($this->snapshot()===$d,'Instabile Rücklesung. Kein Schreiben.');
+        $this->requireSnapshot($d,$d,$this->snapshot(),'Instabile Rücklesung. Kein Schreiben.');
         if ($d['mode']===1) {
             $this->check($stop || !in_array($phase,['resetMode','resetRule'],true),
                 'Moduswechsel unbestätigt. Am Gerät prüfen und Stopp manuell bestätigen.');
@@ -124,17 +125,19 @@ trait SofarGridCharge
             $this->stage('Eigenverbrauch wiederherstellen');
             $this->writeChecked(0x1110,[0],[0],$d);
         }
+        $before=$d;
         $d=$this->snapshot();
-        $this->check($d['device']===$job['device'] && $d['mode']===0 && $d['tou']===$job['rule'],
-            'Vor Rückstellung der Regel Gerät prüfen');
+        $this->requireSnapshot($before,['device'=>$job['device'],'mode'=>0,'tou'=>$job['rule']],
+            ['device'=>$d['device'],'mode'=>$d['mode'],'tou'=>$d['tou']],'Vor Rückstellung der Regel Gerät prüfen');
         $this->check($stop || $phase!=='resetRule','Regel unbestätigt. Am Gerät prüfen und Stopp manuell bestätigen.');
         $job['phase']='resetRule';
         $save($job);
         $this->stage('Tarifregel 0 wiederherstellen');
         $this->setRule($job['old'],$d);
+        $before=$d;
         $d=$this->snapshot();
-        $this->check($d['device']===$job['device'] && $d['mode']===0 && $d['tou']===$job['old'],
-            'Rückstellung prüfen');
+        $this->requireSnapshot($before,['device'=>$job['device'],'mode'=>0,'tou'=>$job['old']],
+            ['device'=>$d['device'],'mode'=>$d['mode'],'tou'=>$d['tou']],'Rückstellung prüfen');
         $save([]);
         return $why.' · Eigenverbrauch und ursprüngliche Tarifregel bestätigt';
     }

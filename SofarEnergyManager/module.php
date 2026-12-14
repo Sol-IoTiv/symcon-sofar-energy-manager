@@ -57,6 +57,8 @@ class SofarEnergyManager extends IPSModule
         $this->RegisterVariableString('WriteTrace','Modbus · Schreibprotokoll','',6);
         $this->RegisterVariableString('LastFault','Modbus · Letzter Fehler','',7);
         $this->RegisterVariableString('ReadTrace','Modbus · Letzte manuelle Abfrage','',8);
+        $this->RegisterVariableString('RegisterDiff','Modbus · Registerabweichungen','',9);
+        if ($this->GetValue('RegisterDiff')==='') $this->SetValue('RegisterDiff','Noch keine Abweichung erfasst');
         $position = 10;
         foreach (self::FIELDS as $key=>[$label,$profile,$integer]) {
             if ($integer) $this->RegisterVariableInteger($key,$label,$profile,$position++);
@@ -229,6 +231,13 @@ class SofarEnergyManager extends IPSModule
         $line=date('d.m.Y H:i:s').' · '.$names[$action].' · '.
             ($fault==='' ? 'OK' : 'Fehler · '.$fault).' | '.$device->report();
         if ($fault!=='') $this->SetValue('LastFault',$line);
+        $detail=$device->registerMismatch();
+        if ($fault!=='' && $detail!=='') {
+            $history=$this->GetValue('RegisterDiff');
+            $entries=$history==='Noch keine Abweichung erfasst' ? [] : explode("\n\n",$history);
+            array_unshift($entries,date('d.m.Y H:i:s').' · '.$names[$action]."\n".$detail);
+            $this->SetValue('RegisterDiff',implode("\n\n",array_slice($entries,0,4)));
+        }
         if ($write) {
             // Retain a failed start even when a later recovery writes successfully.
             $history=explode("\n",$this->GetValue('WriteTrace'));

@@ -63,9 +63,25 @@ Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Nur w
 
 Dies gilt auch beim Rückwechsel in den Eigenverbrauch und beim Wiederherstellen der Tarifregel. Jeder dieser Schritte hat einen eigenen Sollwert. Für die tatsächliche Ladeleistung weiterhin die Batteriemesswerte prüfen.
 
+## Registerdiagnose ab 0.2.5
+
+**Modbus · Registerabweichungen** speichert unter der Instanz die letzten vier fehlgeschlagenen Registervergleiche, den jüngsten zuerst. Eine erfolgreiche Rückstellung lässt den Eintrag erhalten. Die Diagnose verwendet die bereits gelesenen Werte. Es gibt keine zusätzlichen Modbus-Abfragen und keine gelockerten Prüfungen.
+
+Jeder Eintrag nennt Zeitpunkt, Aktion und Prüfschritt. Für jedes abweichende Register zeigt er die Adresse in hexadezimaler und dezimaler Schreibweise, den Bereich und drei unskalierte Registerwerte. „Vorher“ ist der Ausgangswert des jeweiligen Schritts. „Soll“ ist der erwartete Wert bei der Rücklesung. „Ist“ ist der tatsächlich gelesene Wert derselben Prüfung. Erfolgreich geänderte Register erscheinen bei einem fehlgeschlagenen Gesamtvergleich separat unter „Wie angefordert geändert“.
+
+| Bereich | Geprüfte Adressen im vollständigen Vergleich |
+| --- | --- |
+| Batterie | `0x1044–0x1056` |
+| Betriebsart | `0x1110` |
+| Zeitplan | `0x1111–0x111F` |
+| Tarifregel | `0x1120–0x112F` |
+| Spitzenkappung | `0x1130–0x1133` |
+
+Bei einer Teilprüfung erscheinen nur Werte der geprüften Register. Eine geänderte Gerätekennung wird ohne Identitätsdaten gemeldet. Bei reinen Übertragungsfehlern ohne gültige Registerantwort bleibt die letzte Registerdiagnose stehen. Zum Zuordnen den Zeitstempel im Schreibprotokoll vergleichen. Frühere Versuche lassen sich nicht nachträglich auswerten.
+
 ## Modbus-Diagnose ab 0.2.1
 
-Unter der Instanz stehen drei Textvariablen. Sie benötigen keine zusätzlichen Geräteabfragen.
+Ergänzend stehen drei Textvariablen unter der Instanz.
 
 - **Modbus · Schreibprotokoll** enthält bis zu vier Aktionen, die jüngste zuerst. Es umfasst Start, Stopp, bestätigte Einzeltests einschließlich gesperrter Versuche und automatische Rückstellungen mit Schreibversuch. Eine erfolgreiche Folgeabfrage löscht die Einträge nicht.
 - **Modbus · Letzter Fehler** zeigt den letzten Fehler einschließlich abgewiesener Eingaben oder fehlgeschlagener Leseabfragen. Ein neuer Fehler ersetzt den vorigen. Bei einer Störung während eines Starts deshalb zusätzlich ins Schreibprotokoll schauen.

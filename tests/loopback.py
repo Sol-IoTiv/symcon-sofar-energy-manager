@@ -33,7 +33,7 @@ try {
 } catch (RuntimeException $e) {
     echo 'Abbruch '.$e->getMessage();
 } finally {
-    echo ' | '.$d->report();
+    echo ' | '.$d->report().' | '.$d->registerMismatch();
     $d->close();
 }
 """
@@ -163,6 +163,13 @@ def run(item):
             if index in sim.silent and case != 'partial':
                 if sim.frames[index+1] != (frame[0]+1, 3, 0x445, 22):
                     raise AssertionError((case, sim.frames))
+        if case == 'mode_conflict' and ('0x1124 (4388) · Tarifregel · vorher 80 · Soll 80 · Ist 77' not in out
+                or '0x1110 (4368) · Betriebsart · vorher 0 · Soll 1 · Ist 1' not in out):
+            raise AssertionError(out)
+        if case == 'config' and '0x104D (4173) · Batterie · vorher 20 · Soll 20 · Ist 19' not in out:
+            raise AssertionError(out)
+        if case == 'identity' and ('Identitätsdaten ausgeblendet' not in out or 'SP2DEMO' in out):
+            raise AssertionError(out)
         if case == 'cycle' and ('FC16 versucht 4, quittiert 0, rückgelesen 4' not in out
                                 or out.count('vollständig bestätigt ohne Quittung') != 4):
             raise AssertionError(out)

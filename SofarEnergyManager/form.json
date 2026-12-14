@@ -130,7 +130,7 @@
         },
         {
             "type": "Label",
-            "caption": "Diagnose unter der Instanz · Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
+            "caption": "Diagnose unter der Instanz · Registerabweichungen mit Vorher-, Soll- und Istwerten, Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
         },
         {
             "type": "Label",

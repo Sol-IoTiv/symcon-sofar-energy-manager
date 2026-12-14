@@ -173,13 +173,18 @@ final class SofarDevice
     /** Allow only old/new values and a pending commit while the 16 words settle. */
     private function pendingRule(array $actual, array $expected, array $old): string
     {
-        $this->check($actual[15]<=1,$this->stage.' · SOFAR 0x112F meldet Fehler '.$actual[15]);
+        if ($actual[15]>1) {
+            $this->failComparison($this->stage.' · SOFAR 0x112F meldet Fehler '.$actual[15],
+                ['tou'=>$old],['tou'=>$expected],['tou'=>$actual]);
+        }
         $diff=[];
         foreach ($expected as $j=>$target) {
             if ($actual[$j]===$target) continue;
             $delta=sprintf('0x%04X Soll %d Ist %d',0x1120+$j,$target,$actual[$j]);
-            $this->check($actual[$j]===$old[$j] || ($j===15 && $actual[$j]===1),
-                $this->stage.' · Rücklesung abweichend · unerwarteter Wert · '.$delta);
+            if ($actual[$j]!==$old[$j] && !($j===15 && $actual[$j]===1)) {
+                $this->failComparison($this->stage.' · Rücklesung abweichend · unerwarteter Wert · '.$delta,
+                    ['tou'=>$old],['tou'=>$expected],['tou'=>$actual]);
+            }
             $diff[]=$delta;
         }
         return implode(', ',array_slice($diff,0,4));
@@ -191,6 +196,7 @@ final class SofarDevice
         $rule=$address===0x1120;
         $key=$rule ? 'tou' : 'mode';
         $target=$rule ? $expected : $expected[0];
+        $planned=array_replace($before,[$key=>$target]);
         $step=$this->stage;
         $deadline=$start+self::WAIT_SECONDS;
         $checks=0;
@@ -203,9 +209,12 @@ final class SofarDevice
             if ($silent && $checks===1) {
                 // A fresh connection must point at the same device and configuration.
                 $snapshot=$this->snapshot();
-                $this->check($snapshot['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
-                $this->check(array_replace($snapshot,[$key=>$before[$key]])===$before,
-                    'Weitere Einstellungen nach Neuverbindung geändert');
+                if ($snapshot['device']!==$before['device']) {
+                    $this->failComparison('Gerät nach Neuverbindung gewechselt',$before,$planned,$snapshot);
+                }
+                if (array_replace($snapshot,[$key=>$before[$key]])!==$before) {
+                    $this->failComparison('Weitere Einstellungen nach Neuverbindung geändert',$before,$planned,$snapshot);
+                }
                 $actual=$snapshot[$key];
             } else {
                 $values=$this->read($address,count($expected));
@@ -213,8 +222,7 @@ final class SofarDevice
             }
             if ($actual===$target) {
                 $this->stage($step.' · Nachprüfung');
-                $before[$key]=$target;
-                $this->check(($snapshot ?? $this->snapshot())===$before,
+                $this->requireSnapshot($before,$planned,$snapshot ?? $this->snapshot(),
                     $step.' · Gerätekennung, Modus oder Konfiguration abweichend');
                 $this->verified++;
                 $state=$rule ? 'alle 16 Wörter identisch' : 'Soll '.$target.' Ist '.$actual;
@@ -228,7 +236,9 @@ final class SofarDevice
                 if ($checks===1) $this->events[]='FC03 0x1120 × 16 · Übernahme ausstehend · '.$delta;
             } else {
                 $delta=sprintf('0x1110 Soll %d Ist %d',$target,$actual);
-                $this->check($actual===$before['mode'],$step.' · Unerwarteter Modus '.$delta);
+                if ($actual!==$before['mode']) {
+                    $this->failComparison($step.' · Unerwarteter Modus '.$delta,$before,[$key=>$target],[$key=>$actual]);
+                }
                 if ($checks===1) $this->events[]='FC03 0x1110 · bisheriger Modus '.$actual.' · warte auf '.$target;
             }
             $now=hrtime(true)/1e9;
@@ -237,8 +247,8 @@ final class SofarDevice
             do { $next+=self::POLL_SECONDS; } while ($next<=$now);
             $next=min($deadline,$next);
         } while (true);
-        throw new RuntimeException(sprintf('%s · Rücklesung abweichend nach %d s · %s · %d Prüfungen',
-            $step,self::WAIT_SECONDS,$delta,$checks));
+        $this->failComparison(sprintf('%s · Rücklesung abweichend nach %d s · %s · %d Prüfungen',
+            $step,self::WAIT_SECONDS,$delta,$checks),$before,[$key=>$target],[$key=>$actual]);
     }
 
     private function writeChecked(int $a, array $words, array $expected, array $before): void
