@@ -1,0 +1,15 @@
+{
+    "id": "{582E9884-D496-447D-BC5E-672626219DA0}",
+    "name": "SofarEnergyManager",
+    "type": 3,
+    "vendor": "Sol-IoTiv",
+    "aliases": [
+        "Sofar Energy Manager",
+        "SOFAR HYD Modbus TCP"
+    ],
+    "url": "https://github.com/Sol-IoTiv/symcon-sofar-energy-manager",
+    "prefix": "SFEM",
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": []
+}

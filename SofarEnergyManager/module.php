@@ -1,0 +1,232 @@
+<?php
+
+require_once __DIR__.'/SofarDevice.php';
+
+class SofarEnergyManager extends IPSModule
+{
+    // Name, profile, integer (otherwise float). Sources are never written to.
+    private const FIELDS = [
+        'PV' => ['PV gesamt', '~Power', false],
+        'Grid' => ['Netz (Bezug negativ)', '~Power', false],
+        'House' => ['Hausverbrauch direkt', '~Power', false],
+        'Battery' => ['Speicherleistung', '~Power', false],
+        'SOC' => ['Ladezustand', '~Intensity.100', true],
+        'SOH' => ['Gesundheit', '~Intensity.100', true],
+        'Voltage' => ['Batteriespannung', 'SFEM.V', false],
+        'Current' => ['Batteriestrom', 'SFEM.A', false],
+        'Temperature' => ['Speichertemperatur', 'SFEM.Temp', false],
+        'Cycles' => ['Ladezyklen', '', true],
+        'State' => ['Wechselrichterstatus', '', true],
+        'PVToday' => ['PV heute', '~Electricity', false],
+        'HouseToday' => ['Verbrauch heute', '~Electricity', false],
+        'ImportToday' => ['Bezug heute', '~Electricity', false],
+        'ExportToday' => ['Einspeisung heute', '~Electricity', false],
+    ];
+
+    public function Create()
+    {
+        parent::Create();
+        $this->RegisterPropertyString('Host','');
+        $this->RegisterPropertyInteger('Port',502);
+        $this->RegisterPropertyInteger('Unit',1);
+        $this->RegisterPropertyInteger('Interval',60);
+        $this->RegisterPropertyBoolean('ManualTests',false);
+        foreach (self::FIELDS as $key=>$field) {
+            $this->RegisterPropertyInteger('Source'.$key,0);
+        }
+        $this->RegisterTimer('ConfigRead',0,'IPS_RequestAction('.$this->InstanceID.', "Poll", 0);');
+    }
+
+    private function setupFields(): void
+    {
+        foreach (['V'=>[' V',1], 'A'=>[' A',2], 'Temp'=>[' °C',1]] as $key=>[$suffix,$digits]) {
+            $profile = 'SFEM.'.$key;
+            if (!IPS_VariableProfileExists($profile)) {
+                IPS_CreateVariableProfile($profile,2);
+                IPS_SetVariableProfileText($profile,'',$suffix);
+                IPS_SetVariableProfileDigits($profile,$digits);
+            }
+        }
+        $this->RegisterVariableString('Connection','Letzte Geräteabfrage','',1);
+        $this->RegisterVariableInteger('LastRead','Letzte erfolgreiche Abfrage','~UnixTimestamp',2);
+        $this->RegisterVariableString('SourceState','Messquellen bei der letzten Prüfung','',3);
+        $this->RegisterVariableString('Result','Letzter Schreibtest','',4);
+        $position = 10;
+        foreach (self::FIELDS as $key=>[$label,$profile,$integer]) {
+            if ($integer) $this->RegisterVariableInteger($key,$label,$profile,$position++);
+            else $this->RegisterVariableFloat($key,$label,$profile,$position++);
+        }
+        $this->RegisterVariableString('Mode','Betriebsart','',30);
+        $this->RegisterVariableInteger('DOD','Entladetiefe Netz (DOD)','~Intensity.100',31);
+        $this->RegisterVariableInteger('EOD','Entladetiefe Insel (EOD)','~Intensity.100',32);
+        $this->RegisterVariableInteger('TariffTarget','SOC-Ziel der ausgelesenen Tarifregel','~Intensity.100',33);
+        $this->RegisterVariableString('Rules','Ausgewählte Zeit- und Tarifregel','',34);
+        $this->RegisterVariableString('Peak','Spitzenkappung · hinterlegte Grenzwerte','',35);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+        $this->SetTimerInterval('ConfigRead',0);
+        $this->SetBuffer('Pending','');
+        $this->setupFields();
+        foreach ($this->sources() as $id=>$key) {
+            $this->UnregisterMessage($id,VM_UPDATE);
+            $this->UnregisterReference($id);
+        }
+        $map = [];
+        foreach (self::FIELDS as $key=>$field) {
+            $id = $this->ReadPropertyInteger('Source'.$key);
+            if (!$id) continue;
+            if (!IPS_VariableExists($id) || IPS_GetParent($id)===$this->InstanceID || isset($map[$id])
+                || !in_array(IPS_GetVariable($id)['VariableType'],[1,2],true)) {
+                $this->SetBuffer('Sources','');
+                $this->SetValue('Connection','Ungültige oder doppelte Quelle für '.$field[0]);
+                $this->SetStatus(202);
+                return;
+            }
+            $map[$id] = $key;
+        }
+        $this->SetBuffer('Sources',json_encode($map));
+        foreach ($map as $id=>$key) {
+            $this->RegisterReference($id);
+            $this->RegisterMessage($id,VM_UPDATE);
+            $this->mirror($id,$key);
+        }
+        $host = $this->ReadPropertyString('Host');
+        $interval = $this->ReadPropertyInteger('Interval');
+        if (!$host) {
+            $this->SetStatus(104);
+            return;
+        }
+        if (!filter_var($host,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) || $interval<0 || $interval>3600) {
+            $this->SetStatus(202);
+            return;
+        }
+        $this->SetTimerInterval('ConfigRead',$interval===0 ? 0 : max(10,$interval)*1000);
+        $this->SetValue('Connection','Bereit für Abfrage');
+        $this->SetStatus(102);
+    }
+
+    private function sources(): array
+    {
+        return json_decode($this->GetBuffer('Sources'),true) ?: [];
+    }
+
+    private function mirror(int $id,string $key): bool
+    {
+        if (!IPS_VariableExists($id)) return false;
+        $age = time()-IPS_GetVariable($id)['VariableUpdated'];
+        if ($age<0 || $age>120) return false;
+        $value = GetValue($id);
+        if (!is_numeric($value) || !is_finite((float)$value)) return false;
+        if (in_array($key,['SOC','SOH'],true) && ($value<0 || $value>100)) return false;
+        $this->SetValue($key,self::FIELDS[$key][2] ? (int)$value : (float)$value);
+        return true;
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message !== VM_UPDATE) return;
+        $key = $this->sources()[$SenderID] ?? null;
+        if ($key !== null) $this->mirror($SenderID,$key);
+    }
+
+    private function record(SofarDevice $device,array $d): void
+    {
+        $map = $this->sources();
+        $missing = array_diff(array_keys(self::FIELDS),array_values($map));
+        $values = $device->measurements($missing);
+        $info = $device->info($d);
+        $stale = [];
+        foreach ($map as $id=>$key) {
+            if (!$this->mirror($id,$key)) $stale[] = self::FIELDS[$key][0];
+        }
+        foreach ($values as $key=>$value) {
+            $this->SetValue($key,self::FIELDS[$key][2] ? (int)$value : (float)$value);
+        }
+        $this->SetValue('SourceState',$stale ? 'Fehlend oder veraltet · '.implode(', ',$stale) :
+            count($map).' über Symcon · '.count($values).' direkt');
+        $this->SetValue('Mode',SofarDevice::MODES[$d['mode']] ?? 'Unbekannt ('.$d['mode'].')');
+        $this->SetValue('DOD',$d['bat'][9]);
+        $this->SetValue('EOD',$d['bat'][10]);
+        $this->SetValue('TariffTarget',$d['tou'][4]);
+        $this->SetValue('Rules',$info);
+        $this->SetValue('Peak','Bezug '.$device->watts($d['peak'],0).' W · Abgabe '.$device->watts($d['peak'],2).' W');
+        $this->SetValue('Connection','SP2 · V121202 · Protokoll 1.24 · gelesen');
+        $this->SetValue('LastRead',time());
+        $this->SetStatus(102);
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        if (!in_array($Ident,['Poll','Read','Preview','Confirm'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
+        $lock = 'SFEM.'.$this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock,1000)) {
+            if ($Ident !== 'Poll') echo 'Geräteabfrage läuft. Bitte erneut versuchen.';
+            return;
+        }
+        $device = new SofarDevice();
+        $reading = false;
+        try {
+            $pending = json_decode($this->GetBuffer('Pending'),true);
+            if ($Ident !== 'Poll') $this->SetBuffer('Pending','');
+            if ($Ident === 'Confirm') {
+                $device->check($this->ReadPropertyBoolean('ManualTests'),'Schreibtests sind gesperrt');
+                $args = json_decode((string)$Value,true);
+                $device->check(is_array($pending) && ($pending['until']??0)>=time() &&
+                    ($args[0]??null)===$pending['input'] && is_string($args[1]??null) &&
+                    hash_equals($pending['code'],$args[1]),'Code, Eingabe oder Frist ungültig. Neue Vorschau erforderlich.');
+            }
+            $reading = true;
+            $device->connect($this->ReadPropertyString('Host'),$this->ReadPropertyInteger('Port'),$this->ReadPropertyInteger('Unit'));
+            if ($Ident === 'Confirm') {
+                $reading = false;
+                $result = $device->confirm($pending['input'],$pending['hash'],$pending['until']);
+                $this->SetValue('Result',date('d.m.Y H:i:s').' · '.$result);
+                $this->LogMessage($result,KL_MESSAGE);
+                $this->UpdateFormField('PreviewInfo','caption',$result);
+                $this->UpdateFormField('ConfirmCode','value','');
+                $reading = true;
+            }
+            $d = $device->snapshot();
+            $this->record($device,$d);
+            $reading = false;
+            if ($Ident === 'Poll') return;
+            $this->UpdateFormField('ReadInfo','caption',date('H:i:s').' · '.$device->info($d));
+            if ($Ident === 'Preview') {
+                $input = json_decode((string)$Value,true);
+                $device->check(is_array($input),'Eingaben fehlen');
+                $plan = $device->plan($d,$input);
+                $label = $plan['label'];
+                if ($this->ReadPropertyBoolean('ManualTests')) {
+                    $code = (string)random_int(100000,999999);
+                    $this->SetBuffer('Pending',json_encode(['hash'=>$plan['hash'],'input'=>$input,'code'=>$code,'until'=>time()+60]));
+                    $label .= ' · Bestätigungscode '.$code.' · 60 Sekunden';
+                } else {
+                    $label .= ' · Nur Vorschau';
+                }
+                $this->UpdateFormField('ConfirmCode','value','');
+                $this->UpdateFormField('PreviewInfo','caption',$label);
+            } elseif ($Ident === 'Read') {
+                $this->UpdateFormField('PreviewInfo','caption','Für einen Test neue Vorschau anfordern.');
+            }
+        } catch (Throwable $e) {
+            $this->SetBuffer('Pending','');
+            $msg = $e->getMessage();
+            if ($reading) {
+                $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
+                $this->SetStatus(201);
+            }
+            if ($Ident === 'Confirm') {
+                $msg = 'Test prüfen · keine automatische Wiederholung · '.$msg;
+                $this->SetValue('Result',date('d.m.Y H:i:s').' · '.$msg);
+                $this->LogMessage($msg,KL_WARNING);
+            }
+            if ($Ident !== 'Poll') $this->UpdateFormField('PreviewInfo','caption',$msg);
+        } finally {
+            $device->close();
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+}

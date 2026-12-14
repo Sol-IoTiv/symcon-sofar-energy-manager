@@ -1,0 +1,220 @@
+{
+    "elements": [
+        {
+            "type": "ValidationTextBox",
+            "name": "Host",
+            "caption": "Modbus TCP · IPv4-Adresse"
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "Port",
+            "caption": "TCP-Port",
+            "minimum": 1,
+            "maximum": 65535
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "Unit",
+            "caption": "Modbus-Geräteadresse",
+            "minimum": 1,
+            "maximum": 247
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "Interval",
+            "caption": "Leseintervall in Sekunden (0 für manuell)",
+            "minimum": 0,
+            "maximum": 3600
+        },
+        {
+            "type": "CheckBox",
+            "name": "ManualTests",
+            "caption": "Manuelle Schreibtests im Konfigurationsformular zulassen"
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Vorhandene Symcon-Messwerte mitnutzen",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Optional. Ausgewählte Messwerte folgen den Aktualisierungen der Quellvariablen."
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourcePV",
+                    "caption": "PV gesamt (kW)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceGrid",
+                    "caption": "Netz (Bezug negativ) (kW)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceHouse",
+                    "caption": "Hausverbrauch direkt (kW)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceBattery",
+                    "caption": "Speicherleistung (kW)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceSOC",
+                    "caption": "Ladezustand (%)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceSOH",
+                    "caption": "Gesundheit (%)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceVoltage",
+                    "caption": "Batteriespannung (V)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceCurrent",
+                    "caption": "Batteriestrom (A)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceTemperature",
+                    "caption": "Speichertemperatur (°C)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceCycles",
+                    "caption": "Ladezyklen"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceState",
+                    "caption": "Wechselrichterstatus"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourcePVToday",
+                    "caption": "PV heute (kWh)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceHouseToday",
+                    "caption": "Verbrauch heute (kWh)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceImportToday",
+                    "caption": "Bezug heute (kWh)"
+                },
+                {
+                    "type": "SelectVariable",
+                    "name": "SourceExportToday",
+                    "caption": "Einspeisung heute (kWh)"
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "Button",
+            "caption": "Jetzt auslesen",
+            "onClick": "IPS_RequestAction($id, 'Read', 0);"
+        },
+        {
+            "type": "Label",
+            "name": "ReadInfo",
+            "caption": "Aktuelle Messwerte stehen unter der Instanz."
+        },
+        {
+            "type": "Label",
+            "caption": "Einzeltest · Bei einem Moduswechsel können weitere gespeicherte Regeln wirksam werden."
+        },
+        {
+            "type": "Select",
+            "caption": "Test",
+            "name": "Operation",
+            "value": 0,
+            "options": [
+                {
+                    "caption": "Bitte wählen",
+                    "value": 0
+                },
+                {
+                    "caption": "Betriebsart wechseln",
+                    "value": 1
+                },
+                {
+                    "caption": "Ladeziel der Tarifregel 0 ändern",
+                    "value": 2
+                }
+            ]
+        },
+        {
+            "type": "Select",
+            "caption": "Gewünschte Betriebsart",
+            "name": "DesiredMode",
+            "value": 0,
+            "options": [
+                {
+                    "caption": "Eigenverbrauch",
+                    "value": 0
+                },
+                {
+                    "caption": "Tarifzeit",
+                    "value": 1
+                },
+                {
+                    "caption": "Zeitplan",
+                    "value": 2
+                },
+                {
+                    "caption": "Spitzenkappung",
+                    "value": 4
+                }
+            ]
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "DesiredSOC",
+            "caption": "Tarifziel in % (kein Mindest-SOC)",
+            "minimum": 30,
+            "maximum": 100,
+            "value": 100
+        },
+        {
+            "type": "Button",
+            "caption": "1 · Vorschau ohne Schreiben",
+            "onClick": "IPS_RequestAction($id, 'Preview', json_encode([(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC]));"
+        },
+        {
+            "type": "Label",
+            "name": "PreviewInfo",
+            "caption": "Vor jedem Test den angezeigten Istwert, das Ziel und die Wirkung prüfen."
+        },
+        {
+            "type": "ValidationTextBox",
+            "name": "ConfirmCode",
+            "caption": "Code aus der Vorschau · 60 Sekunden gültig"
+        },
+        {
+            "type": "Button",
+            "caption": "2 · Einmal an Wechselrichter senden",
+            "onClick": "IPS_RequestAction($id, 'Confirm', json_encode([[(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC],(string)$ConfirmCode]));"
+        }
+    ],
+    "status": [
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Modbus-Abfrage fehlgeschlagen. Letzte Messwerte beachten."
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Verbindungsparameter prüfen"
+        }
+    ]
+}

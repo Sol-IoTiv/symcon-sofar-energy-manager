@@ -1,0 +1,12 @@
+{
+    "id": "{FC9617F8-37BE-492F-9B5C-EDFD79B35B8F}",
+    "name": "Sofar Energy Manager",
+    "author": "Sol-IoTiv",
+    "url": "https://github.com/Sol-IoTiv/symcon-sofar-energy-manager",
+    "compatibility": {
+        "version": "7.1"
+    },
+    "version": "0.1.0",
+    "build": 1,
+    "date": 1797274371
+}
