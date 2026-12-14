@@ -2,6 +2,7 @@
 
 /** Only a timeout before the very first reply byte qualifies for verification. */
 final class SofarEmptyReplyTimeout extends RuntimeException {}
+final class SofarForeignTransaction extends RuntimeException {}
 
 /** Per action, record only frame metadata and verified control-register differences. */
 trait SofarModbusTrace
@@ -131,10 +132,12 @@ trait SofarModbusTrace
             $this->check($sent===strlen($raw),'Senden unvollständig · '.(int)$sent.'/'.strlen($raw).' Byte');
             $frame.=' · gesendet '.$sent.' Byte';
             $h=unpack('ntx/nprotocol/nlength/Cunit',$this->receive(7,'MBAP-Kopf'));
-            $this->check($h['tx']===$this->tx,'Fremde Transaktions-ID '.$h['tx']);
             $this->check($h['protocol']===0,'Protokoll-ID ungleich 0');
             $this->check($h['unit']===$this->unit,'Geräteadresse abweichend');
             $this->check($h['length']>=3 && $h['length']<=254,'Ungültige MBAP-Länge '.$h['length']);
+            if ($h['tx']!==$this->tx) {
+                throw new SofarForeignTransaction('Fremde Transaktions-ID '.$h['tx'].' · erwartet '.$this->tx);
+            }
             $resp=$this->receive($h['length']-1,'Antwortdaten');
             if (ord($resp[0])===($fc|128)) {
                 $this->check(strlen($resp)===2,'Fehlerantwort mit falscher Länge');
@@ -157,6 +160,9 @@ trait SofarModbusTrace
             return $resp;
         } catch (RuntimeException $e) {
             $message=$frame.' · '.$e->getMessage().' · '.$elapsed();
+            if ($e instanceof SofarForeignTransaction) {
+                throw new SofarForeignTransaction($message,0,$e);
+            }
             if ($fc===16 && $e instanceof SofarEmptyReplyTimeout) {
                 throw new SofarEmptyReplyTimeout($message,0,$e);
             }
@@ -164,7 +170,7 @@ trait SofarModbusTrace
         }
     }
 
-    public function read(int $address, int $count): array
+    private function readRaw(int $address, int $count): array
     {
         $r=$this->exchange(pack('Cnn',3,$address,$count));
         return array_values(unpack('n*',substr($r,2)));

@@ -35,6 +35,14 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 Die Bestätigung verbraucht die Vorschau. Das Modul vergleicht Gerätekennung und Konfigurationsblöcke erneut, prüft den Betriebszustand und sendet höchstens einen FC16-Befehl. Anschließend prüft es Antwort und Registerinhalt per FC03. Es prüft weder die physische Leistungsänderung noch die dauerhafte Speicherung nach Neustart. Bei unklarer Rückmeldung zuerst am Gerät nachsehen. Keine automatische Wiederholung und keine automatische Rückstellung.
 
+## Zuordnung der Antworten und Vergleich beider Abfragen ab 0.2.6
+
+Bei einer fremden Transaktions-ID (TID) verwirft das Modul die Antwort und schließt die TCP-Verbindung. Über eine neue Verbindung liest es die Gerätekennung und die Konfiguration. Die betroffene Leseprüfung beginnt vollständig neu. Bei einem bereits gesendeten Schreibbefehl erfolgt ausschließlich eine Kontrolle per FC03. Es gibt keine Wiederholung von FC16. Pro Schritt ist ein solcher Neuaufbau wegen fremder TID zulässig. Eine erneut fremde Antwort in diesem Schritt führt zum Abbruch.
+
+Das Modul liest für jede Schreibprüfung den betroffenen Bereich direkt und zusätzlich im zusammenhängenden Konfigurationsblock. Es akzeptiert den neuen Zustand erst, wenn beide Antworten auf derselben Verbindung den Sollwert liefern und die übrige Konfiguration stimmt. Das gilt auch bei fehlender Quittung. Nur der alte und der neue Wert sowie beim Tarifblock ein noch gesetztes Übernahmeflag dürfen vorübergehend voneinander abweichen.
+
+Die Prüffrist von 30 Sekunden läuft ab dem Senden des jeweiligen Befehls weiter. Bei vorübergehenden Widersprüchen liest das Modul im Zwei-Sekunden-Takt erneut. Der erste Widerspruch steht mit Adresse und beiden Messwerten im Schreibprotokoll. Bleiben die Werte widersprüchlich, zeigt auch die Registerdiagnose den Fehler. Ein Gerätewechsel, fremde Einstellungen, eine Modbus-Ausnahme oder ein ungültiges Telegramm brechen die Prüfung ab. Der normale Lesetakt bleibt unverändert.
+
 ## Verzögerte Übernahme der Tarifregel ab 0.2.4
 
 Das Modul prüft nach dem Schreiben von Tarifregel 0 den ganzen Block `0x1120–0x112F` per FC03. Es liest alle zwei Sekunden bis zu 30 Sekunden lang, jeweils beim Aktivieren, beim Wiederherstellen und beim manuellen Tarifzieltest. Die Zeit läuft ab dem einmaligen Schreibversuch und umfasst die Wartezeit auf die Quittung. Die letzte Abfrage beginnt spätestens zum Fristende, die Antwort kann später eintreffen.
@@ -51,11 +59,11 @@ Nach dem einmaligen Schreibbefehl für Register `0x1110` prüft das Modul den Mo
 
 Die Prüfung gilt für Tarifzeit, die Rückkehr zum Eigenverbrauch und manuelle Moduswechsel. Sie gilt mit Quittung und nach einem vollständigen Antwortausfall mit erfolgreicher Neuverbindung. Sobald der Zielmodus erscheint, müssen auch Gerätekennung und übrige Konfiguration stimmen. Das Schreibprotokoll nennt Soll- und Istmodus, Anzahl der Prüfungen und Dauer. Der reguläre Lesetakt bleibt unverändert.
 
-Ein unerwarteter dritter Modus, eine fehlerhafte Antwort oder eine abweichende Abschlussprüfung beendet den Schritt vorzeitig. Steht am Fristende noch der alte Modus an, meldet das Modul einen Fehler. Es wiederholt den Schreibbefehl nicht. Die vorhandene Überwachung eines bestätigten Ladeauftrags bleibt für die Rückstellung zuständig.
+Ein unerwarteter dritter Modus, eine ungültige Antwort oder eine geänderte übrige Konfiguration beendet den Schritt vorzeitig. Steht am Fristende noch der alte Modus an, meldet das Modul einen Fehler. Es wiederholt den Schreibbefehl nicht. Die vorhandene Überwachung eines bestätigten Ladeauftrags bleibt für die Rückstellung zuständig.
 
 ## Rücklesung bei fehlender Quittung ab 0.2.2
 
-Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Nur wenn das Zeitlimit von drei Sekunden ohne ein einziges Antwortbyte abläuft, schließt es die alte TCP-Verbindung und verbindet sich einmal neu. Dann liest es über FC03 die Gerätekennung, Protokollversion und Konfiguration. Der Schreibbefehl wird dabei **kein zweites Mal gesendet**.
+Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Wenn das Zeitlimit von drei Sekunden ohne ein einziges Antwortbyte abläuft, schließt es die alte TCP-Verbindung und verbindet sich einmal neu. Dann liest es über FC03 die Gerätekennung, Protokollversion und Konfiguration. Der Schreibbefehl wird dabei **kein zweites Mal gesendet**.
 
 - Beim Tarifblock müssen alle 16 Wörter einschließlich des zurückgesetzten Übernahmeflags exakt stimmen. Beim Moduswechsel wird der neue Modus geprüft. Die anderen ausgelesenen Einstellungen müssen jeweils unverändert sein.
 - Bei vollständiger Übereinstimmung zeigt das Schreibprotokoll „vollständig bestätigt ohne Quittung“. Nur ein bereits bestätigter Auftrag kann damit den nächsten Schritt erreichen. Vor dem Wechsel auf Tarifzeit gelten weiterhin die Prüfung des Betriebszustands, der Batterie und der Bestätigungsfrist.
@@ -109,7 +117,7 @@ php tests/diagnostics.php
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
 
-Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, die schrittweise Übernahme der Tarifregel, das Ausbleiben des Zielmodus oder der Regelübernahme über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle.
+Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, die schrittweise Übernahme der Tarifregel, das Ausbleiben des Zielmodus oder der Regelübernahme über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle. Weitere Fälle prüfen fremde Transaktionsnummern bei Lese- und Schreibantworten, Gerätewechsel, wiederholte Übertragungsfehler und kurzzeitige oder bleibende Unterschiede zwischen Direkt- und Blockabfrage.
 
 ## Protokollgrundlage
 

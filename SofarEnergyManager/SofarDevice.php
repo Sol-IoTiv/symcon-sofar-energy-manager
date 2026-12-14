@@ -31,15 +31,48 @@ final class SofarDevice
     function close(): void {
         if (is_resource($this->sock)) fclose($this->sock);
     }
-    function snapshot(): array {
-        $identity=pack('n*',...$this->read(0x445,22));
+    private bool $tidRecovered=false;
+    private ?array $lastSnapshot=null;
+
+    // Never combine parts of a snapshot from different TCP connections.
+    public function snapshot(): array
+    {
+        try {
+            $data=$this->snapshotRaw();
+        } catch (SofarForeignTransaction $e) {
+            $this->reconnectForVerification($e);
+            $data=$this->snapshotRaw();
+            $this->check($this->lastSnapshot===null || $this->lastSnapshot['device']===$data['device'],
+                'Gerät nach Neuverbindung gewechselt');
+        }
+        return $this->lastSnapshot=$data;
+    }
+
+    public function read(int $address, int $count): array
+    {
+        try {
+            return $this->readRaw($address,$count);
+        } catch (SofarForeignTransaction $e) {
+            $this->reconnectForVerification($e);
+            $live=$this->snapshotRaw();
+            if ($this->lastSnapshot!==null) {
+                $this->requireSnapshot($this->lastSnapshot,$this->lastSnapshot,$live,
+                    'Gerät oder Einstellungen nach Neuverbindung geändert');
+            }
+            $this->lastSnapshot=$live;
+            return $this->readRaw($address,$count);
+        }
+    }
+
+    private function snapshotRaw(): array {
+        $identity=pack('n*',...$this->readRaw(0x445,22));
         $this->check(substr($identity,0,3)==='SP2' && strlen(trim(substr($identity,0,16),"\x00 "))===14 &&
-            substr($identity,16)==='V0010V1212020V1212020V121202' && $this->read(0x44,1)[0]===0x0124,
+            substr($identity,16)==='V0010V1212020V1212020V121202' && $this->readRaw(0x44,1)[0]===0x0124,
             'Anderes Gerät oder andere Firmware. Neu prüfen.');
-        $mode=$this->read(0x1110,36);
+        $mode=$this->readRaw(0x1110,36);
         return ['device'=>hash('sha256',$identity),'mode'=>$mode[0],
             'timing'=>array_slice($mode,1,15),'tou'=>array_slice($mode,16,16),
-            'peak'=>array_slice($mode,32,4),'bat'=>$this->read(0x1044,19)];
+            'peak'=>array_slice($mode,32,4),'bat'=>$this->readRaw(0x1044,19)];
     }
     function clock(int $w): string {
         $this->check(($w>>8)<24 && ($w&255)<60,'Ungültige Uhrzeit');
@@ -159,9 +192,14 @@ final class SofarDevice
         return 'Rücklesung bestätigt · '.$plan['label'];
     }
 
-    private function reconnectForVerification(SofarEmptyReplyTimeout $timeout): void
+    private function reconnectForVerification(RuntimeException $error): void
     {
-        $this->events[]=$timeout->getMessage();
+        if (!isset($this->host,$this->port)) throw $error;
+        if ($error instanceof SofarForeignTransaction) {
+            if ($this->tidRecovered) throw $error;
+            $this->tidRecovered=true;
+        }
+        $this->events[]=$error->getMessage();
         $this->close();
         $this->connect($this->host,$this->port,$this->unit);
         $this->events[]='Neue TCP-Verbindung · nur FC03 zur Prüfung';
@@ -190,6 +228,18 @@ final class SofarDevice
         return implode(', ',array_slice($diff,0,4));
     }
 
+    /** Both observations must come from one connection. Only FC03 is used here. */
+    private function readPair(int $address, int $count, bool $fresh): array
+    {
+        if ($fresh) $block=$this->snapshotRaw();
+        $values=$this->readRaw($address,$count);
+        if (!$fresh) {
+            $this->stage($this->stage.' · Nachprüfung');
+            $block=$this->snapshotRaw();
+        }
+        return [$count===1 ? $values[0] : $values,$block];
+    }
+
     /** Verification is read-only. Each write gets its own monotonic deadline. */
     private function waitForChange(int $address, array $expected, array $before, bool $silent, float $start): void
     {
@@ -201,49 +251,66 @@ final class SofarDevice
         $deadline=$start+self::WAIT_SECONDS;
         $checks=0;
         $next=hrtime(true)/1e9;
+        $conflicts=0;
         do {
             $remaining=$next-hrtime(true)/1e9;
             if ($remaining>0) usleep((int)ceil($remaining*1e6));
             $this->stage($step.($rule ? ' · Regelprüfung ' : ' · Modusprüfung ').(++$checks));
-            $snapshot=null;
-            if ($silent && $checks===1) {
-                // A fresh connection must point at the same device and configuration.
-                $snapshot=$this->snapshot();
-                if ($snapshot['device']!==$before['device']) {
-                    $this->failComparison('Gerät nach Neuverbindung gewechselt',$before,$planned,$snapshot);
-                }
-                if (array_replace($snapshot,[$key=>$before[$key]])!==$before) {
-                    $this->failComparison('Weitere Einstellungen nach Neuverbindung geändert',$before,$planned,$snapshot);
-                }
-                $actual=$snapshot[$key];
-            } else {
-                $values=$this->read($address,count($expected));
-                $actual=$rule ? $values : $values[0];
+            $fresh=$silent && $checks===1;
+            try {
+                [$direct,$snapshot]=$this->readPair($address,count($expected),$fresh);
+            } catch (SofarForeignTransaction $e) {
+                // Restart the entire pair, never the write or the deadline.
+                if (hrtime(true)/1e9 >= $deadline) throw $e;
+                $this->reconnectForVerification($e);
+                $this->check(hrtime(true)/1e9 < $deadline,'Prüffrist bei Neuverbindung abgelaufen');
+                $fresh=true;
+                [$direct,$snapshot]=$this->readPair($address,count($expected),true);
             }
-            if ($actual===$target) {
-                $this->stage($step.' · Nachprüfung');
-                $this->requireSnapshot($before,$planned,$snapshot ?? $this->snapshot(),
-                    $step.' · Gerätekennung, Modus oder Konfiguration abweichend');
+            if ($snapshot['device']!==$before['device']) {
+                $this->failComparison($fresh ? 'Gerät nach Neuverbindung gewechselt' : 'Gerätekennung abweichend',
+                    $before,$planned,$snapshot);
+            }
+            if (array_replace($snapshot,[$key=>$before[$key]])!==$before) {
+                $this->failComparison($fresh ? 'Weitere Einstellungen nach Neuverbindung geändert' :
+                    $step.' · Gerätekennung, Modus oder Konfiguration abweichend',$before,$planned,$snapshot);
+            }
+            $block=$snapshot[$key];
+            if ($direct===$target && $block===$target) {
+                $this->lastSnapshot=$snapshot;
                 $this->verified++;
-                $state=$rule ? 'alle 16 Wörter identisch' : 'Soll '.$target.' Ist '.$actual;
-                $this->events[]=sprintf('FC03 0x%04X × %d · %s · %d Prüfungen in %.1f s · %s',
+                $state=$rule ? 'alle 16 Wörter identisch' : 'Soll '.$target.' Ist '.$direct;
+                $this->events[]=sprintf('FC03 0x%04X × %d · %s · beide Abfragen gleich · %d Prüfungen in %.1f s · %s',
                     $address,count($expected),$state,$checks,hrtime(true)/1e9-$start,
                     $silent ? 'vollständig bestätigt ohne Quittung' : 'Sollwerte bestätigt');
+                $this->stage($step.' · Nachprüfung');
                 return;
             }
-            if ($rule) {
-                $delta=$this->pendingRule($actual,$expected,$before['tou']);
-                if ($checks===1) $this->events[]='FC03 0x1120 × 16 · Übernahme ausstehend · '.$delta;
-            } else {
-                $delta=sprintf('0x1110 Soll %d Ist %d',$target,$actual);
-                if ($actual!==$before['mode']) {
-                    $this->failComparison($step.' · Unerwarteter Modus '.$delta,$before,[$key=>$target],[$key=>$actual]);
+            // Only old/target values and a pending rule commit may settle.
+            foreach ([$direct,$block] as $value) {
+                if ($value===$target) continue;
+                if ($rule) {
+                    $delta=$this->pendingRule($value,$expected,$before['tou']);
+                } else {
+                    $delta=sprintf('0x1110 Soll %d Ist %d',$target,$value);
+                    if ($value!==$before['mode']) {
+                        $this->failComparison($step.' · Unerwarteter Modus '.$delta,$before,[$key=>$target],[$key=>$value]);
+                    }
                 }
-                if ($checks===1) $this->events[]='FC03 0x1110 · bisheriger Modus '.$actual.' · warte auf '.$target;
+                $actual=$value;
             }
+            if ($direct!==$block) {
+                $one=(array)$direct;
+                $all=(array)$block;
+                $j=array_key_first(array_diff_assoc($one,$all));
+                $difference=sprintf('0x%04X Direkt %d Block %d',$address+$j,$one[$j],$all[$j]);
+                if (++$conflicts===1) $this->events[]='FC03 widersprüchlich · '.$difference;
+                $delta.=' · '.$difference;
+            }
+            if ($checks===1) $this->events[]=$rule ? 'FC03 0x1120 × 16 · Übernahme ausstehend · '.$delta :
+                'FC03 0x1110 · bisheriger Modus '.$before['mode'].' · warte auf '.$target;
             $now=hrtime(true)/1e9;
             if ($now>=$deadline || $next>=$deadline) break;
-            // Keep a fixed cadence, skipping missed slots instead of issuing bursts.
             do { $next+=self::POLL_SECONDS; } while ($next<=$now);
             $next=min($deadline,$next);
         } while (true);
@@ -261,10 +328,11 @@ final class SofarDevice
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
         $start=hrtime(true)/1e9;
+        $this->tidRecovered=false;
         $silent=false;
         try {
             $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
-        } catch (SofarEmptyReplyTimeout $timeout) {
+        } catch (SofarEmptyReplyTimeout | SofarForeignTransaction $timeout) {
             $this->reconnectForVerification($timeout);
             $silent=true;
         }
