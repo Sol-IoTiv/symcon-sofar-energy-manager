@@ -52,15 +52,22 @@ foreach ([2=>'Registeradresse',3=>'Datenwert',6=>'beschäftigt',11=>'Zielgerät'
         [sprintf('Modbus-Ausnahme 0x%02X',$code),$name]);
 }
 traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? '' : $r,
-    ['Rücklesung 1/5','FC03 (0x03) 0x1120','quittiert 1, rückgelesen 0']);
+    ['Regelprüfung 1','FC03 (0x03) 0x1120','quittiert 1, rückgelesen 0']);
 traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? substr($r,0,-2).pack('n',4) : $r,
     ['SOFAR 0x112F meldet Fehler 4']);
 traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? substr_replace($r,pack('n',70),17,2) : $r,
-    ['Rücklesung abweichend','0x1124 Soll 80 Ist 70','FC03 5/5']);
+    ['Rücklesung abweichend','0x1124 Soll 80 Ist 70','unerwarteter Wert']);
 traceCase(fn($q,$r)=>$q['fc']===3 && Fixture::$writes && $q['a']===0x445 ? '' : $r,
-    ['Nachprüfung','0x0445','quittiert 1, rückgelesen 1']);
+    ['Nachprüfung','0x0445','quittiert 1, rückgelesen 0']);
 traceCase(fn($q,$r)=>$q['fc']===16 && $q['a']===0x1110 ? '' : $r,
     ['Tarifzeit einschalten','0x1110 × 1','FC16 versucht 2, quittiert 1, rückgelesen 1'],2);
+$i=0;
+traceCase(function($q,$r)use(&$i){
+    if($q['fc']===3 && $q['a']===0x1120 && ++$i===1) return substr($r,0,-2).pack('n',1);
+    return $r;
+},['0x112F Soll 0 Ist 1','alle 16 Wörter identisch','2 Prüfungen','rückgelesen 2'],2,true);
+traceCase(fn($q,$r)=>$q['fc']===3 && $q['a']===0x1120 ? substr_replace($r,pack('n',3),9,2) : $r,
+    ['unerwarteter Wert','0x1120 Soll 0 Ist 3']);
 [$success,$empty]=traceCase(fn($q,$r)=>$r,['Tarifzeit einschalten','0x1110 × 1',
     'gesendet 15 Byte','FC16 versucht 2, quittiert 2, rückgelesen 2'],2,true);
 

@@ -35,6 +35,16 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 Die Bestätigung verbraucht die Vorschau. Das Modul vergleicht Gerätekennung und Konfigurationsblöcke erneut, prüft den Betriebszustand und sendet höchstens einen FC16-Befehl. Anschließend prüft es Antwort und Registerinhalt per FC03. Es prüft weder die physische Leistungsänderung noch die dauerhafte Speicherung nach Neustart. Bei unklarer Rückmeldung zuerst am Gerät nachsehen. Keine automatische Wiederholung und keine automatische Rückstellung.
 
+## Verzögerte Übernahme der Tarifregel ab 0.2.4
+
+Das Modul prüft nach dem Schreiben von Tarifregel 0 den ganzen Block `0x1120–0x112F` per FC03. Es liest alle zwei Sekunden bis zu 30 Sekunden lang, jeweils beim Aktivieren, beim Wiederherstellen und beim manuellen Tarifzieltest. Die Zeit läuft ab dem einmaligen Schreibversuch und umfasst die Wartezeit auf die Quittung. Die letzte Abfrage beginnt spätestens zum Fristende, die Antwort kann später eintreffen.
+
+- Nur wenn alle 16 Wörter den erwarteten Werten entsprechen und das Übernahmeflag `0x112F` wieder 0 ist, wird der Schritt bestätigt. Das gilt auch nach einer Neuverbindung.
+- Solange einzelne Register noch den vorherigen Wert zeigen oder das Übernahmeflag 1 ist, wartet das Modul. Fremde Werte, ein Fehlerstatus oder eine fehlgeschlagene Leseabfrage brechen den Schritt ab. Kein automatischer zweiter Schreibversuch.
+- Vor der Freigabe müssen Gerätekennung und übrige Konfiguration stimmen. Vor dem Wechsel auf Tarifzeit prüft das Modul erneut die Batterie, den Betriebszustand und die Gültigkeit der ursprünglichen Startbestätigung. Bei unbestätigter Regel wird kein Moduswechsel angefordert.
+
+Tarifregel und Modus haben eigene Prüffristen. Die Bedienung kann daher insgesamt etwa eine Minute zuzüglich der Geräteabfragen dauern. Den Startcode gleich nach der Vorschau verwenden, nur einmal starten und die Rückmeldung abwarten. Bei erfolgreicher Rücklesung zeigt das Schreibprotokoll „alle 16 Wörter identisch“, Anzahl der Prüfungen und Dauer.
+
 ## Verzögerte Moduswechsel ab 0.2.3
 
 Nach dem einmaligen Schreibbefehl für Register `0x1110` prüft das Modul den Modus bis zu 30 Sekunden lang. Die Frist läuft ab dem Senden und umfasst auch die Wartezeit auf die Quittung. Solange noch der bisherige Modus gemeldet wird, liest das Modul im Zwei-Sekunden-Takt erneut. Zum Fristende erfolgt die letzte Prüfung. Eine laufende Geräteabfrage und die abschließende Kontrolle können die Antwortzeit des Formulars verlängern. Währenddessen ist der Zugriff auf die Instanz für weitere Befehle gesperrt.
@@ -49,7 +59,7 @@ Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Nur w
 
 - Beim Tarifblock müssen alle 16 Wörter einschließlich des zurückgesetzten Übernahmeflags exakt stimmen. Beim Moduswechsel wird der neue Modus geprüft. Die anderen ausgelesenen Einstellungen müssen jeweils unverändert sein.
 - Bei vollständiger Übereinstimmung zeigt das Schreibprotokoll „vollständig bestätigt ohne Quittung“. Nur ein bereits bestätigter Auftrag kann damit den nächsten Schritt erreichen. Vor dem Wechsel auf Tarifzeit gelten weiterhin die Prüfung des Betriebszustands, der Batterie und der Bestätigungsfrist.
-- Bei Teilantwort, Gerätefehler, Verbindungsabbruch, unerwarteter Quittung oder Abweichung bricht der Schritt ab. Ein begonnener Ladeauftrag bleibt unter Überwachung. Die nächste Prüfung kann den ursprünglichen Zustand bestätigen oder die gesicherten Einstellungen unter den bisherigen Bedingungen wiederherstellen. Ein Einzeltest hat keine automatische Rückstellung.
+- Bei Teilantwort, Gerätefehler, Verbindungsabbruch, unerwarteter Quittung oder einer nach Ablauf der Prüffrist verbleibenden Abweichung bricht der Schritt ab. Ein begonnener Ladeauftrag bleibt unter Überwachung. Die nächste Prüfung kann den ursprünglichen Zustand bestätigen oder die gesicherten Einstellungen unter den bisherigen Bedingungen wiederherstellen. Ein Einzeltest hat keine automatische Rückstellung.
 
 Dies gilt auch beim Rückwechsel in den Eigenverbrauch und beim Wiederherstellen der Tarifregel. Jeder dieser Schritte hat einen eigenen Sollwert. Für die tatsächliche Ladeleistung weiterhin die Batteriemesswerte prüfen.
 
@@ -83,7 +93,7 @@ php tests/diagnostics.php
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
 
-Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, das Ausbleiben des Zielmodus über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle.
+Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, die schrittweise Übernahme der Tarifregel, das Ausbleiben des Zielmodus oder der Regelübernahme über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle.
 
 ## Protokollgrundlage
 

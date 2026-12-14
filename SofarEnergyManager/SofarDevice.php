@@ -167,80 +167,89 @@ final class SofarDevice
         $this->events[]='Neue TCP-Verbindung · nur FC03 zur Prüfung';
     }
 
-    private function verifyRuleAfterTimeout(array $expected, array $before): void
+    private const WAIT_SECONDS = 30;
+    private const POLL_SECONDS = 2;
+
+    /** Allow only old/new values and a pending commit while the 16 words settle. */
+    private function pendingRule(array $actual, array $expected, array $old): string
     {
-        $this->stage($this->stage.' · Prüfung nach Zeitüberschreitung');
-        $after=$this->snapshot();
-        $this->check($after['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
-        foreach ($expected as $j=>$word) {
-            $this->check($after['tou'][$j]===$word,
-                sprintf('Rücklesung nach Zeitüberschreitung abweichend · 0x%04X Soll %d Ist %d',
-                    0x1120+$j,$word,$after['tou'][$j]));
+        $this->check($actual[15]<=1,$this->stage.' · SOFAR 0x112F meldet Fehler '.$actual[15]);
+        $diff=[];
+        foreach ($expected as $j=>$target) {
+            if ($actual[$j]===$target) continue;
+            $delta=sprintf('0x%04X Soll %d Ist %d',0x1120+$j,$target,$actual[$j]);
+            $this->check($actual[$j]===$old[$j] || ($j===15 && $actual[$j]===1),
+                $this->stage.' · Rücklesung abweichend · unerwarteter Wert · '.$delta);
+            $diff[]=$delta;
         }
-        $before['tou']=$expected;
-        $this->check($after===$before,'Weitere Einstellungen nach Neuverbindung geändert');
-        $this->verified++;
-        $this->events[]='FC03 0x1120 × 16 · vollständig bestätigt ohne Quittung';
+        return implode(', ',array_slice($diff,0,4));
     }
 
-    private const MODE_WAIT_SECONDS = 30;
-    private const MODE_POLL_SECONDS = 2;
-
-    /** Only the previous mode may persist during the transition. Never repeat FC16. */
-    private function waitForMode(int $target, array $before, bool $silent, float $start): void
+    /** Verification is read-only. Each write gets its own monotonic deadline. */
+    private function waitForChange(int $address, array $expected, array $before, bool $silent, float $start): void
     {
+        $rule=$address===0x1120;
+        $key=$rule ? 'tou' : 'mode';
+        $target=$rule ? $expected : $expected[0];
         $step=$this->stage;
-        $deadline=$start+self::MODE_WAIT_SECONDS;
+        $deadline=$start+self::WAIT_SECONDS;
         $checks=0;
         $next=hrtime(true)/1e9;
         do {
             $remaining=$next-hrtime(true)/1e9;
             if ($remaining>0) usleep((int)ceil($remaining*1e6));
-            $this->stage($step.' · Modusprüfung '.(++$checks));
-            // Check the device on a new socket before trusting a single register.
+            $this->stage($step.($rule ? ' · Regelprüfung ' : ' · Modusprüfung ').(++$checks));
+            $snapshot=null;
             if ($silent && $checks===1) {
+                // A fresh connection must point at the same device and configuration.
                 $snapshot=$this->snapshot();
-                $mode=$snapshot['mode'];
                 $this->check($snapshot['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
-                $this->check(array_replace($snapshot,['mode'=>$before['mode']])===$before,
+                $this->check(array_replace($snapshot,[$key=>$before[$key]])===$before,
                     'Weitere Einstellungen nach Neuverbindung geändert');
+                $actual=$snapshot[$key];
             } else {
-                $mode=$this->read(0x1110,1)[0];
-                $snapshot=null;
+                $values=$this->read($address,count($expected));
+                $actual=$rule ? $values : $values[0];
             }
-            if ($mode===$target) {
-                $before['mode']=$target;
+            if ($actual===$target) {
+                $this->stage($step.' · Nachprüfung');
+                $before[$key]=$target;
                 $this->check(($snapshot ?? $this->snapshot())===$before,
                     $step.' · Gerätekennung, Modus oder Konfiguration abweichend');
                 $this->verified++;
-                $this->events[]=sprintf('FC03 0x1110 × 1 · Soll %d Ist %d · %d Prüfungen in %.1f s · %s',
-                    $target,$mode,$checks,hrtime(true)/1e9-$start,
-                    $silent ? 'vollständig bestätigt ohne Quittung' : 'Modus bestätigt');
-                $this->stage($step.' · Nachprüfung');
+                $state=$rule ? 'alle 16 Wörter identisch' : 'Soll '.$target.' Ist '.$actual;
+                $this->events[]=sprintf('FC03 0x%04X × %d · %s · %d Prüfungen in %.1f s · %s',
+                    $address,count($expected),$state,$checks,hrtime(true)/1e9-$start,
+                    $silent ? 'vollständig bestätigt ohne Quittung' : 'Sollwerte bestätigt');
                 return;
             }
-            $this->check($mode===$before['mode'],
-                sprintf('%s · Unerwarteter Modus 0x1110 Soll %d Ist %d',$step,$target,$mode));
-            if ($checks===1) $this->events[]='FC03 0x1110 · bisheriger Modus '.$mode.' · warte auf '.$target;
+            if ($rule) {
+                $delta=$this->pendingRule($actual,$expected,$before['tou']);
+                if ($checks===1) $this->events[]='FC03 0x1120 × 16 · Übernahme ausstehend · '.$delta;
+            } else {
+                $delta=sprintf('0x1110 Soll %d Ist %d',$target,$actual);
+                $this->check($actual===$before['mode'],$step.' · Unerwarteter Modus '.$delta);
+                if ($checks===1) $this->events[]='FC03 0x1110 · bisheriger Modus '.$actual.' · warte auf '.$target;
+            }
             $now=hrtime(true)/1e9;
             if ($now>=$deadline || $next>=$deadline) break;
             // Keep a fixed cadence, skipping missed slots instead of issuing bursts.
-            do { $next+=self::MODE_POLL_SECONDS; } while ($next<=$now);
+            do { $next+=self::POLL_SECONDS; } while ($next<=$now);
             $next=min($deadline,$next);
         } while (true);
-        throw new RuntimeException(sprintf('%s · Rücklesung abweichend nach %d s · 0x1110 Soll %d Ist %d · %d Prüfungen',
-            $step,self::MODE_WAIT_SECONDS,$target,$mode,$checks));
+        throw new RuntimeException(sprintf('%s · Rücklesung abweichend nach %d s · %s · %d Prüfungen',
+            $step,self::WAIT_SECONDS,$delta,$checks));
     }
 
     private function writeChecked(int $a, array $words, array $expected, array $before): void
     {
         $n=count($words);
         $this->check(count($expected)===$n,'Unvollständige Prüfdaten');
-        $this->check(($a===0x1110 && $n===1 && in_array($words[0],[0,1,2,4],true))
-            || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1),
+        $this->check(($a===0x1110 && $n===1 && $expected===$words && in_array($words[0],[0,1,2,4],true))
+            || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1
+                && $expected===array_replace($words,[15=>0])),
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
-        $step=$this->stage;
         $start=hrtime(true)/1e9;
         $silent=false;
         try {
@@ -249,34 +258,6 @@ final class SofarDevice
             $this->reconnectForVerification($timeout);
             $silent=true;
         }
-        if ($a===0x1110) {
-            $this->waitForMode($expected[0],$before,$silent,$start);
-            return;
-        }
-        if ($silent) {
-            $this->verifyRuleAfterTimeout($expected,$before);
-            $this->stage($step.' · Nachprüfung');
-            return;
-        }
-        for ($i=1; $i<=5; $i++) {
-            usleep(500000);
-            $this->stage($step.' · Rücklesung '.$i.'/5');
-            $actual = $this->read($a,$n);
-            if ($n>1 && $actual[15]>1) {
-                throw new RuntimeException($this->stage.' · SOFAR 0x112F meldet Fehler '.$actual[15]);
-            }
-            if ($actual === $expected) {
-                $this->verified++;
-                $this->events[]=sprintf('FC03 0x%04X × %d · Sollwerte bestätigt bei %d/5',$a,$n,$i);
-                $this->stage($step.' · Nachprüfung');
-                return;
-            }
-            $diff=[];
-            foreach ($expected as $j=>$v) {
-                if ($actual[$j]!==$v) $diff[]=sprintf('0x%04X Soll %d Ist %d',$a+$j,$v,$actual[$j]);
-            }
-            if ($i===1 || $i===5) $this->events[]='FC03 '.$i.'/5 · '.implode(', ',array_slice($diff,0,4));
-        }
-        throw new RuntimeException($step.' · Rücklesung abweichend nach 5 Prüfungen · '.$diff[0].'. Am Gerät prüfen.');
+        $this->waitForChange($a,$expected,$before,$silent,$start);
     }
 }

@@ -24,7 +24,7 @@ try {
     $days=date('md')==='1231' ? 0 : 1;
     $plan=$d->gridPlan($old,$days);
     $d->startGrid($days,$plan['hash'],time()+60,$save);
-    if ($case==='cycle' || str_starts_with($case,'delay_')) {
+    if ($case==='cycle' || str_starts_with($case,'delay_') || $case==='restore_stuck') {
         if ($job['phase']!=='running') throw new Exception('Start failed');
         $result=$d->watchGrid($job,false,$save);
         if ($job || $old!==$d->snapshot()) throw new Exception('Restore failed');
@@ -55,6 +55,13 @@ class Device(socketserver.StreamRequestHandler):
             if protocol or unit != 1:
                 return
             if fc == 3:
+                if (sim.pending_rule and address <= 0x1120 and address+count >= 0x1130):
+                    words, sent, delay = sim.pending_rule
+                    elapsed = time.monotonic() - sent
+                    sim.rule_probes[words[1]].append(elapsed)
+                    if elapsed >= delay:
+                        sim.reg.update(enumerate(words, 0x1120))
+                        sim.pending_rule = None
                 if address == 0x1110 and sim.pending:
                     target, sent, delay = sim.pending
                     elapsed = time.monotonic() - sent
@@ -77,7 +84,15 @@ class Device(socketserver.StreamRequestHandler):
                 elif address != 0x1110 or count != 1:
                     return
                 sim.writes.append((sim.connections, address, data))
-                if address == 0x1110 and sim.case.startswith('delay_'):
+                if address == 0x1120 and sim.case.startswith('delay_'):
+                    sim.pending_rule = (data, time.monotonic(), 7.5)
+                    if sim.case == 'delay_partial_rule':
+                        # An updated enable bit alone must never release the next write.
+                        sim.reg[0x1121] = data[1]
+                        sim.reg[0x112F] = 1
+                elif address == 0x1120 and sim.case == 'restore_stuck' and data[1] == 0:
+                    sim.pending_rule = (data, time.monotonic(), 60)
+                elif address == 0x1110 and sim.case.startswith('delay_'):
                     delay = 7.5 if data[0] else 11.5
                     sim.pending = (data[0], time.monotonic(), delay)
                 elif address == 0x1110 and sim.case in ('stuck', 'mode_conflict'):
@@ -96,9 +111,10 @@ class Device(socketserver.StreamRequestHandler):
                     sim.reg[0x112F] = 1
                 elif sim.case == 'partial':
                     self.wfile.write(header[:3])
-                elif sim.case == 'cycle' and address == 0x1110 and data == [1]:
+                elif sim.case in ('cycle', 'restore_stuck') and address == 0x1110 and data == [1]:
                     sim.reg[0x608] = sim.reg[0x668] = 80
-                if (sim.case in ('delay_ack', 'foreign', 'stuck', 'mode_conflict')
+                if (sim.case in ('delay_ack', 'foreign', 'stuck', 'mode_conflict', 'restore_stuck')
+                        or (sim.case == 'delay_mixed' and address == 0x1120 and data[1] == 0)
                         or (sim.case == 'delay_mixed' and address == 0x1110 and data == [0])):
                     response = request[:5]
                 else:
@@ -116,6 +132,7 @@ def run(item):
         sim.connections, sim.writes, sim.frames = 0, [], []
         sim.case = case
         sim.pending, sim.probes, sim.silent = None, {0: [], 1: []}, set()
+        sim.pending_rule, sim.rule_probes = None, {0: [], 1: []}
         sim.reg = {0x44: 0x124, 0x104D: 20, 0x104E: 90, 0x404: 2,
                    0x644: 2000, 0x608: 9, 0x668: 9}
         ident = b'SP2DEMO0000000  V0010V1212020V1212020V121202'
@@ -134,7 +151,7 @@ def run(item):
             worker.join()
         cycle = case == 'cycle' or case.startswith('delay_')
         expected = [0x1120]
-        if cycle:
+        if cycle or case == 'restore_stuck':
             expected += [0x1110, 0x1110, 0x1120]
         elif case in ('stuck', 'foreign', 'mode_conflict'):
             expected.append(0x1110)
@@ -152,22 +169,29 @@ def run(item):
         if case.startswith('delay_'):
             if out.count('bisheriger Modus') != 2 or 'rückgelesen 4' not in out:
                 raise AssertionError(out)
-            for probes in sim.probes.values():
+            if (sim.pending_rule or out.count('alle 16 Wörter identisch') != 2
+                    or out.count('Übernahme ausstehend') != 2):
+                raise AssertionError((case, out, sim.rule_probes))
+            for probes in [*sim.probes.values(), *sim.rule_probes.values()]:
                 if len(probes) < 3 or any(abs(b-a-2) > 0.4 for a, b in zip(probes, probes[1:])):
                     raise AssertionError((case, sim.probes))
         if case == 'stuck' and not (29.8 <= sim.probes[1][-1] <= 31):
             raise AssertionError((case, sim.probes))
-        return 'OK '+case+(' '+str({k: round(v[-1], 1) for k,v in sim.probes.items() if v}) if sim.probes[1] else '')
+        if case == 'restore_stuck' and not (29.8 <= sim.rule_probes[0][-1] <= 31):
+            raise AssertionError((case, sim.rule_probes))
+        return 'OK '+case+' '+str({name: [round(p[-1], 1) for p in (values[1], values[0]) if p]
+                                   for name, values in [('mode', sim.probes), ('rule', sim.rule_probes)]})
 
 
 if __name__ == '__main__':
-    cases = {'delay_ack': 'Ladeziel erreicht', 'delay_silent': 'Ladeziel erreicht',
+    cases = {'delay_partial_rule': 'Ladeziel erreicht', 'restore_stuck': '0x1121 Soll 0 Ist 1',
+             'delay_ack': 'Ladeziel erreicht', 'delay_silent': 'Ladeziel erreicht',
              'delay_mixed': 'Ladeziel erreicht', 'stuck': 'Rücklesung abweichend nach 30 s',
              'foreign': 'Unerwarteter Modus', 'mode_conflict': 'Konfiguration abweichend',
              'cycle': 'Ladeziel erreicht', 'ignored': '0x1121 Soll 1 Ist 0',
              'identity': 'Gerät nach Neuverbindung gewechselt', 'config': 'Weitere Einstellungen',
              'word': '0x1124 Soll 80 Ist 79', 'commit': '0x112F Soll 0 Ist 1',
              'partial': 'MBAP-Kopf 3/7', 'failed_read': 'FC03 (0x03) 0x0445'}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         for result in pool.map(run, cases.items()):
             print(result)

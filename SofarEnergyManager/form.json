@@ -138,7 +138,7 @@
         },
         {
             "type": "Label",
-            "caption": "Tarifregel 0 wird bei Ziel, Stopp oder Zeitende zurückgestellt. Jeder Moduswechsel wird bis zu 30 Sekunden geprüft. Bitte nur einmal starten."
+            "caption": "Tarifregel 0 wird bei Ziel, Stopp oder Zeitende zurückgestellt. Regel und Betriebsart werden jeweils bis zu 30 Sekunden geprüft. Startcode gleich verwenden und nur einmal starten."
         },
         {
             "type": "Select",
