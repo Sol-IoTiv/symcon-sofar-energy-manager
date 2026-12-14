@@ -138,7 +138,7 @@
         },
         {
             "type": "Label",
-            "caption": "Ab sofort bis zum Ziel, einem Stopp oder dem gewählten Zeitende. Tarifregel 0 wird danach zurückgestellt."
+            "caption": "Tarifregel 0 wird bei Ziel, Stopp oder Zeitende zurückgestellt. Jeder Moduswechsel wird bis zu 30 Sekunden geprüft. Bitte nur einmal starten."
         },
         {
             "type": "Select",

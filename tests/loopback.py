@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PHP = sys.argv[1] if len(sys.argv) > 1 else 'php'
@@ -23,7 +24,7 @@ try {
     $days=date('md')==='1231' ? 0 : 1;
     $plan=$d->gridPlan($old,$days);
     $d->startGrid($days,$plan['hash'],time()+60,$save);
-    if ($case==='cycle') {
+    if ($case==='cycle' || str_starts_with($case,'delay_')) {
         if ($job['phase']!=='running') throw new Exception('Start failed');
         $result=$d->watchGrid($job,false,$save);
         if ($job || $old!==$d->snapshot()) throw new Exception('Restore failed');
@@ -54,6 +55,17 @@ class Device(socketserver.StreamRequestHandler):
             if protocol or unit != 1:
                 return
             if fc == 3:
+                if address == 0x1110 and sim.pending:
+                    target, sent, delay = sim.pending
+                    elapsed = time.monotonic() - sent
+                    sim.probes[target].append(elapsed)
+                    if elapsed >= delay:
+                        sim.reg[0x1110] = target
+                        sim.pending = None
+                        if sim.case == 'mode_conflict':
+                            sim.reg[0x1124] = 77
+                        if target == 1:
+                            sim.reg[0x608] = sim.reg[0x668] = 80
                 values = [sim.reg.get(address + k, 0) for k in range(count)]
                 response = struct.pack('>BB' + 'H'*count, 3, 2*count, *values)
                 if sim.case == 'failed_read' and sim.connections == 2:
@@ -65,7 +77,14 @@ class Device(socketserver.StreamRequestHandler):
                 elif address != 0x1110 or count != 1:
                     return
                 sim.writes.append((sim.connections, address, data))
-                if sim.case != 'ignored':
+                if address == 0x1110 and sim.case.startswith('delay_'):
+                    delay = 7.5 if data[0] else 11.5
+                    sim.pending = (data[0], time.monotonic(), delay)
+                elif address == 0x1110 and sim.case in ('stuck', 'mode_conflict'):
+                    sim.pending = (data[0], time.monotonic(), 60 if sim.case == 'stuck' else 1)
+                elif address == 0x1110 and sim.case == 'foreign':
+                    sim.reg[0x1110] = 4
+                elif sim.case != 'ignored':
                     sim.reg.update(enumerate(data, address))
                 if sim.case == 'identity':
                     sim.reg[0x448] ^= 1
@@ -79,9 +98,13 @@ class Device(socketserver.StreamRequestHandler):
                     self.wfile.write(header[:3])
                 elif sim.case == 'cycle' and address == 0x1110 and data == [1]:
                     sim.reg[0x608] = sim.reg[0x668] = 80
-                # Deliberately omit the acknowledgement. The client must close this
-                # connection and use a new connection before any subsequent frame.
-                continue
+                if (sim.case in ('delay_ack', 'foreign', 'stuck', 'mode_conflict')
+                        or (sim.case == 'delay_mixed' and address == 0x1110 and data == [0])):
+                    response = request[:5]
+                else:
+                    # Each unacknowledged write must be followed by a fresh socket.
+                    sim.silent.add(len(sim.frames)-1)
+                    continue
             else:
                 return
             self.wfile.write(struct.pack('>HHHB', tx, 0, len(response)+1, unit)+response)
@@ -92,6 +115,7 @@ def run(item):
     with socketserver.TCPServer(('127.0.0.1', 0), Device) as sim:
         sim.connections, sim.writes, sim.frames = 0, [], []
         sim.case = case
+        sim.pending, sim.probes, sim.silent = None, {0: [], 1: []}, set()
         sim.reg = {0x44: 0x124, 0x104D: 20, 0x104E: 90, 0x404: 2,
                    0x644: 2000, 0x608: 9, 0x668: 9}
         ident = b'SP2DEMO0000000  V0010V1212020V1212020V121202'
@@ -103,28 +127,44 @@ def run(item):
         worker.start()
         try:
             proc = subprocess.run([PHP, '-n', '-r', CLIENT, str(sim.server_address[1]), case],
-                                  capture_output=True, timeout=30, cwd=ROOT, check=True)
+                                  capture_output=True, timeout=75, cwd=ROOT, check=True)
             out = proc.stdout.decode('utf-8')
         finally:
             sim.shutdown()
             worker.join()
-        expected = [0x1120, 0x1110, 0x1110, 0x1120] if case == 'cycle' else [0x1120]
-        if (needle not in out or ('Abbruch' in out) != (case != 'cycle')
+        cycle = case == 'cycle' or case.startswith('delay_')
+        expected = [0x1120]
+        if cycle:
+            expected += [0x1110, 0x1110, 0x1120]
+        elif case in ('stuck', 'foreign', 'mode_conflict'):
+            expected.append(0x1110)
+        if (needle not in out or ('Abbruch' in out) == cycle
                 or [w[1] for w in sim.writes] != expected
-                or sim.connections != (1 if case == 'partial' else 1 + len(expected))):
+                or sim.connections != (1 if case == 'partial' else 1 + len(sim.silent))):
             raise AssertionError((case, out, sim.writes, sim.connections))
         for index, frame in enumerate(sim.frames):
-            if frame[1] == 16 and case != 'partial':
+            if index in sim.silent and case != 'partial':
                 if sim.frames[index+1] != (frame[0]+1, 3, 0x445, 22):
                     raise AssertionError((case, sim.frames))
         if case == 'cycle' and ('FC16 versucht 4, quittiert 0, rückgelesen 4' not in out
                                 or out.count('vollständig bestätigt ohne Quittung') != 4):
             raise AssertionError(out)
-        return 'OK '+case
+        if case.startswith('delay_'):
+            if out.count('bisheriger Modus') != 2 or 'rückgelesen 4' not in out:
+                raise AssertionError(out)
+            for probes in sim.probes.values():
+                if len(probes) < 3 or any(abs(b-a-2) > 0.4 for a, b in zip(probes, probes[1:])):
+                    raise AssertionError((case, sim.probes))
+        if case == 'stuck' and not (29.8 <= sim.probes[1][-1] <= 31):
+            raise AssertionError((case, sim.probes))
+        return 'OK '+case+(' '+str({k: round(v[-1], 1) for k,v in sim.probes.items() if v}) if sim.probes[1] else '')
 
 
 if __name__ == '__main__':
-    cases = {'cycle': 'Ladeziel erreicht', 'ignored': '0x1121 Soll 1 Ist 0',
+    cases = {'delay_ack': 'Ladeziel erreicht', 'delay_silent': 'Ladeziel erreicht',
+             'delay_mixed': 'Ladeziel erreicht', 'stuck': 'Rücklesung abweichend nach 30 s',
+             'foreign': 'Unerwarteter Modus', 'mode_conflict': 'Konfiguration abweichend',
+             'cycle': 'Ladeziel erreicht', 'ignored': '0x1121 Soll 1 Ist 0',
              'identity': 'Gerät nach Neuverbindung gewechselt', 'config': 'Weitere Einstellungen',
              'word': '0x1124 Soll 80 Ist 79', 'commit': '0x112F Soll 0 Ist 1',
              'partial': 'MBAP-Kopf 3/7', 'failed_read': 'FC03 (0x03) 0x0445'}

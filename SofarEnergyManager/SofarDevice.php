@@ -159,26 +159,77 @@ final class SofarDevice
         return 'Rücklesung bestätigt · '.$plan['label'];
     }
 
-    // Never replay FC16. Verify the whole postcondition on a fresh socket once.
-    private function verifyAfterTimeout(int $a, array $expected, array $before): void
+    private function reconnectForVerification(SofarEmptyReplyTimeout $timeout): void
     {
-        $this->stage($this->stage.' · Prüfung nach Zeitüberschreitung');
+        $this->events[]=$timeout->getMessage();
         $this->close();
         $this->connect($this->host,$this->port,$this->unit);
         $this->events[]='Neue TCP-Verbindung · nur FC03 zur Prüfung';
+    }
+
+    private function verifyRuleAfterTimeout(array $expected, array $before): void
+    {
+        $this->stage($this->stage.' · Prüfung nach Zeitüberschreitung');
         $after=$this->snapshot();
         $this->check($after['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
-        $actual=$a===0x1110 ? [$after['mode']] : $after['tou'];
         foreach ($expected as $j=>$word) {
-            $this->check($actual[$j]===$word,
+            $this->check($after['tou'][$j]===$word,
                 sprintf('Rücklesung nach Zeitüberschreitung abweichend · 0x%04X Soll %d Ist %d',
-                    $a+$j,$word,$actual[$j]));
+                    0x1120+$j,$word,$after['tou'][$j]));
         }
-        if ($a===0x1110) $before['mode']=$expected[0];
-        else $before['tou']=$expected;
+        $before['tou']=$expected;
         $this->check($after===$before,'Weitere Einstellungen nach Neuverbindung geändert');
         $this->verified++;
-        $this->events[]=sprintf('FC03 0x%04X × %d · vollständig bestätigt ohne Quittung',$a,count($expected));
+        $this->events[]='FC03 0x1120 × 16 · vollständig bestätigt ohne Quittung';
+    }
+
+    private const MODE_WAIT_SECONDS = 30;
+    private const MODE_POLL_SECONDS = 2;
+
+    /** Only the previous mode may persist during the transition. Never repeat FC16. */
+    private function waitForMode(int $target, array $before, bool $silent, float $start): void
+    {
+        $step=$this->stage;
+        $deadline=$start+self::MODE_WAIT_SECONDS;
+        $checks=0;
+        $next=hrtime(true)/1e9;
+        do {
+            $remaining=$next-hrtime(true)/1e9;
+            if ($remaining>0) usleep((int)ceil($remaining*1e6));
+            $this->stage($step.' · Modusprüfung '.(++$checks));
+            // Check the device on a new socket before trusting a single register.
+            if ($silent && $checks===1) {
+                $snapshot=$this->snapshot();
+                $mode=$snapshot['mode'];
+                $this->check($snapshot['device']===$before['device'],'Gerät nach Neuverbindung gewechselt');
+                $this->check(array_replace($snapshot,['mode'=>$before['mode']])===$before,
+                    'Weitere Einstellungen nach Neuverbindung geändert');
+            } else {
+                $mode=$this->read(0x1110,1)[0];
+                $snapshot=null;
+            }
+            if ($mode===$target) {
+                $before['mode']=$target;
+                $this->check(($snapshot ?? $this->snapshot())===$before,
+                    $step.' · Gerätekennung, Modus oder Konfiguration abweichend');
+                $this->verified++;
+                $this->events[]=sprintf('FC03 0x1110 × 1 · Soll %d Ist %d · %d Prüfungen in %.1f s · %s',
+                    $target,$mode,$checks,hrtime(true)/1e9-$start,
+                    $silent ? 'vollständig bestätigt ohne Quittung' : 'Modus bestätigt');
+                $this->stage($step.' · Nachprüfung');
+                return;
+            }
+            $this->check($mode===$before['mode'],
+                sprintf('%s · Unerwarteter Modus 0x1110 Soll %d Ist %d',$step,$target,$mode));
+            if ($checks===1) $this->events[]='FC03 0x1110 · bisheriger Modus '.$mode.' · warte auf '.$target;
+            $now=hrtime(true)/1e9;
+            if ($now>=$deadline || $next>=$deadline) break;
+            // Keep a fixed cadence, skipping missed slots instead of issuing bursts.
+            do { $next+=self::MODE_POLL_SECONDS; } while ($next<=$now);
+            $next=min($deadline,$next);
+        } while (true);
+        throw new RuntimeException(sprintf('%s · Rücklesung abweichend nach %d s · 0x1110 Soll %d Ist %d · %d Prüfungen',
+            $step,self::MODE_WAIT_SECONDS,$target,$mode,$checks));
     }
 
     private function writeChecked(int $a, array $words, array $expected, array $before): void
@@ -190,11 +241,20 @@ final class SofarDevice
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);
         $step=$this->stage;
+        $start=hrtime(true)/1e9;
+        $silent=false;
         try {
             $this->exchange($header.pack('C',2*$n).pack('n*',...$words));
         } catch (SofarEmptyReplyTimeout $timeout) {
-            $this->events[]=$timeout->getMessage();
-            $this->verifyAfterTimeout($a,$expected,$before);
+            $this->reconnectForVerification($timeout);
+            $silent=true;
+        }
+        if ($a===0x1110) {
+            $this->waitForMode($expected[0],$before,$silent,$start);
+            return;
+        }
+        if ($silent) {
+            $this->verifyRuleAfterTimeout($expected,$before);
             $this->stage($step.' · Nachprüfung');
             return;
         }

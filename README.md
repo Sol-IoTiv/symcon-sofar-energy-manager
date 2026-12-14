@@ -35,6 +35,14 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 Die Bestätigung verbraucht die Vorschau. Das Modul vergleicht Gerätekennung und Konfigurationsblöcke erneut, prüft den Betriebszustand und sendet höchstens einen FC16-Befehl. Anschließend prüft es Antwort und Registerinhalt per FC03. Es prüft weder die physische Leistungsänderung noch die dauerhafte Speicherung nach Neustart. Bei unklarer Rückmeldung zuerst am Gerät nachsehen. Keine automatische Wiederholung und keine automatische Rückstellung.
 
+## Verzögerte Moduswechsel ab 0.2.3
+
+Nach dem einmaligen Schreibbefehl für Register `0x1110` prüft das Modul den Modus bis zu 30 Sekunden lang. Die Frist läuft ab dem Senden und umfasst auch die Wartezeit auf die Quittung. Solange noch der bisherige Modus gemeldet wird, liest das Modul im Zwei-Sekunden-Takt erneut. Zum Fristende erfolgt die letzte Prüfung. Eine laufende Geräteabfrage und die abschließende Kontrolle können die Antwortzeit des Formulars verlängern. Währenddessen ist der Zugriff auf die Instanz für weitere Befehle gesperrt.
+
+Die Prüfung gilt für Tarifzeit, die Rückkehr zum Eigenverbrauch und manuelle Moduswechsel. Sie gilt mit Quittung und nach einem vollständigen Antwortausfall mit erfolgreicher Neuverbindung. Sobald der Zielmodus erscheint, müssen auch Gerätekennung und übrige Konfiguration stimmen. Das Schreibprotokoll nennt Soll- und Istmodus, Anzahl der Prüfungen und Dauer. Der reguläre Lesetakt bleibt unverändert.
+
+Ein unerwarteter dritter Modus, eine fehlerhafte Antwort oder eine abweichende Abschlussprüfung beendet den Schritt vorzeitig. Steht am Fristende noch der alte Modus an, meldet das Modul einen Fehler. Es wiederholt den Schreibbefehl nicht. Die vorhandene Überwachung eines bestätigten Ladeauftrags bleibt für die Rückstellung zuständig.
+
 ## Rücklesung bei fehlender Quittung ab 0.2.2
 
 Nach jedem vollständig gesendeten FC16 wartet das Modul auf die Quittung. Nur wenn das Zeitlimit von drei Sekunden ohne ein einziges Antwortbyte abläuft, schließt es die alte TCP-Verbindung und verbindet sich einmal neu. Dann liest es über FC03 die Gerätekennung, Protokollversion und Konfiguration. Der Schreibbefehl wird dabei **kein zweites Mal gesendet**.
@@ -75,7 +83,7 @@ php tests/diagnostics.php
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
 
-Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Der Test simuliert auch einen vollständigen Start und die Rückstellung bei 80 % ohne eine einzige Schreibquittung.
+Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, das Ausbleiben des Zielmodus über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle.
 
 ## Protokollgrundlage
 
