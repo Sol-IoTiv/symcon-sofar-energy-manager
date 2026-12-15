@@ -11,6 +11,26 @@ Modbus-TCP-Modul für SOFAR HYD. Der erste Teststand unterstützt die Kennung SP
 
 Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`). Das Modul fragt diese Messwerte kein zweites Mal beim Wechselrichter ab. Ohne Zuordnung liest es den jeweiligen Registerblock direkt. Standardmäßig aktualisiert ein Timer alle 60 Sekunden Geräteinformationen, Speicherparameter, Betriebsart, die aktuell ausgewählte Zeit- und Tarifregel sowie die Grenzwerte für Spitzenkappung. Das kleinste automatische Intervall beträgt 10 Sekunden. Bei 0 bleiben außerhalb einer laufenden Netzladung nur manuelle Abfragen und die Symcon-Aktualisierungen aktiv.
 
+## Saisonwechsel ab 0.3.2
+
+Der Wechsel erfolgt nur nach einer manuellen Vorschau und Bestätigung. Installation, Übernehmen der Symcon-Einstellungen und Timer lösen keinen Saisonwechsel aus. Im Abschnitt **Saison · Reserven und Schreibfreigabe** stehen die gewünschten verbleibenden SOC-Werte für Netzbetrieb. Vor Änderungen zuerst die Batterie- und Anlagenfreigaben prüfen. **Betriebsart, Reserven und Passiv-Timeout lesen** zeigt den aktuellen Gerätestand.
+
+| Auswahl | Betriebsart | Voreinstellung | Verhalten |
+|---|---|---:|---|
+| Manuell | unverändert | – | Keine Profilaktion. Einzelne Einstellungen bleiben separat bedienbar. |
+| Sommer | Eigenverbrauch | 20 % Reserve, DOD 80 % | Tarifzeit beenden, Netzreserve setzen. PV-Überschuss kann sofort laden. |
+| Winter | Tarifzeit | 80 % Reserve, DOD 20 % | Netzreserve setzen, dann Tarifzeit einschalten. Eine gespeicherte, freigegebene Regel 0 mit passendem Ziel muss ausgewählt sein. |
+
+Die Netzreserve kann zwischen der bestehenden Inselreserve und 99 % liegen, im Sommer mindestens 10 %, im Winter mindestens 30 %. Der Wintertarif wird nicht automatisch umgeschrieben. Zeitfenster und Wochentage sowie alle weiteren freigegebenen Regeln prüfen. Netzladung kann Stromkosten verursachen. Die Profile lassen die Inselreserve, den EPS-Puffer, die Tarifblöcke und die PCC-Grenze unverändert. Eine zeitversetzte PV-Ladung, Prognoseregelung, eine Wallboxsteuerung und Passivmodus sind nicht Bestandteil der Profile.
+
+1. Gewünschte Reserven in Symcon speichern. Unter **Saisonwechsel · Sommer und Winter** das Ziel wählen und die Vorschau prüfen.
+2. Für eine Änderung werden sowohl die allgemeine manuelle Schreibfreigabe als auch die separate, standardmäßig ausgeschaltete Freigabe für Saisonwechsel benötigt. Nach Änderungen der Eigenschaften die Vorschau neu erstellen. Die Bestätigung gilt einmalig für 60 Sekunden. Während der einmaligen Netzladung bleibt der Wechsel gesperrt.
+3. Das Modul vergleicht die Geräteeinstellungen erneut. Wenn die Netzreserve geändert werden muss, wechselt es zuerst in Eigenverbrauch. Es überspringt unveränderte Schritte und bestätigt jeden Schreibvorgang durch Rücklesung. Bei einem Abbruch können vorherige Schritte bereits wirksam sein. Es gibt keinen automatischen Wiederholungsversuch und keine automatische Rückstellung. Betriebsart, Entladetiefen und Protokoll am Gerät prüfen und danach die separate Schreibfreigabe wieder deaktivieren.
+
+**Technische Grenzen.** Nur SP2 mit der geprüften Firmware und Batterieauswahl 0, Adresse 1, Kommunikationsprofil 1. Für die Entladetiefe nutzt das Modul [den dokumentierten 16-Wort-Block ab 0x1044](https://manuals.plus/m/2ee9b3a9462f202a1cef6555a4b137a25c9a733051cb8acf25a9c843dbfb73a7). Nur die Netz-DOD 0x104D und das Übernahmeflag 0x1053 werden im gelesenen Block geändert. Die Prüfung vergleicht zweimal den 16-Wort-Block und die 19 gelesenen Batteriewörter einschließlich EPS. Der Schreibpfad ist am Simulator getestet. Rücklesung allein belegt weder die Wirkung am Akku noch die Speicherung nach Neustart.
+
+Der Passiv-Timeout wird ausschließlich ausgelesen. Laut SOFAR deaktiviert der Wert 0 die Rückfallfunktion. Als Reaktion sind Standby und die vorherige Betriebsart beschrieben. Vor Nutzung mit externem Regler muss insbesondere geprüft werden, ob weitere Modbus-Abfragen die Ausfallerkennung beeinflussen.
+
 ## Netzbezugsbegrenzung ab 0.3.1
 
 **Netzbezugsbegrenzung · SOFAR PCC** verwaltet die Bezugsgrenze am Netzanschlusspunkt. Bei der Installation bleiben die Einstellungen am Wechselrichter unverändert. Der Grenzwert gilt für den Gesamtbezug in Watt. Die Ladeleistung einer Tarifregel wird separat eingestellt. Es erfolgt kein Wechsel der Betriebsart und keine Ansteuerung einer Wallbox.
@@ -63,7 +83,7 @@ Schreiben ist bei neuen Instanzen ausgeschaltet. Die Messvariablen sind reine An
 
 - **Tarifziel** ändert ausschließlich das SOC-Ziel der ausgewählten Regel 0 im Eigenverbrauch. Die Regel bleibt ein- oder ausgeschaltet wie zuvor. Der Bereich ist auf 30–100 % beschränkt. Der gesamte 16-Wort-Block wird mit unveränderten übrigen Parametern und Übernahmeflag übertragen. Diese Einstellung kann dauerhaft gespeichert werden. Kein zyklisches Schreiben.
 - **Betriebsart** unterstützt Eigenverbrauch, Tarifzeit, Zeitplan und Spitzenkappung. Tarifzeit und Zeitplan erfordern eine passende eingeschaltete Regel 0. Vor dem Wechsel alle am Wechselrichter hinterlegten Regeln und Schwellen prüfen. Auch andere Regeln können wirksam werden und Netzladung oder Entladung auslösen.
-- SOC, DOD und EOD bleiben Messwerte. Batterieparameter, Passivmodus, Inselbetrieb, Generator, Netzschutz und freie Registerzugriffe sind vom Schreiben ausgeschlossen.
+- Die Einzeltests ändern keine Batterieparameter. Nur das separat gesperrte Saisonprofil darf die Netz-DOD anpassen. Insel-DOD, Passivmodus, Inselbetrieb, Generator, Netzschutz und freie Registerzugriffe sind vom Schreiben ausgeschlossen.
 
 **Ablauf** In der Instanz die manuellen Tests zulassen und speichern. Auftrag und Sollwert wählen. „Vorschau ohne Schreiben“ liest das Gerät neu. Vorherigen Wert für eine spätere Rückstellung notieren. Nur wenn die angezeigte Änderung gewünscht ist, den sechsstelligen Code binnen 60 Sekunden eingeben und einmal senden. Bei veränderten Einstellungen oder falschem Code eine neue Vorschau erstellen.
 
@@ -149,6 +169,7 @@ Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und 
 php tests/diagnostics.php
 php tests/tariff.php
 php tests/pcc.php
+php tests/season.php
 ```
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
@@ -158,6 +179,8 @@ Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad d
 Der Tarif-Test simuliert Auswahl, Jahreswechsel, Wochentage, ungültige Eingaben, abgelaufene Vorschauen, geänderte Geräteeinstellungen, Speichern, Deaktivierung und separate Betriebsartwechsel.
 
 Der PCC-Test prüft die Umrechnung, Sperren, Messwerte, abgelaufene Vorschauen, den gemeinsamen Schreibbefehl, den Erhalt des Grenzwerts beim Ausschalten und die Diagnose bei abweichenden Rückmeldungen.
+
+Der Saisontest simuliert die getrennten Schreibfreigaben, beide Wechselrichtungen, identische Profile, manipulierte oder abgelaufene Vorschauen und den Abbruch bei einer unerwarteten Änderung der Inselreserve.
 
 ## Protokollgrundlage
 

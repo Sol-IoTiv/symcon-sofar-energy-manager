@@ -3,12 +3,13 @@
 require_once __DIR__.'/GridCharge.php';
 require_once __DIR__.'/Tariff.php';
 require_once __DIR__.'/PccLimit.php';
+require_once __DIR__.'/Season.php';
 require_once __DIR__.'/ModbusTrace.php';
 
 /** Modbus TCP for the checked HYD SP2 generation. No arbitrary write API. */
 final class SofarDevice
 {
-    use SofarGridCharge, SofarModbusTrace, SofarTariff, SofarPccLimit;
+    use SofarGridCharge, SofarModbusTrace, SofarTariff, SofarPccLimit, SofarSeason;
 
     private string $host;
     private int $port;
@@ -346,6 +347,7 @@ final class SofarDevice
         $n=count($words);
         $this->check(count($expected)===$n,'Unvollständige Prüfdaten');
         $this->check(($a===0x1110 && $n===1 && $expected===$words && in_array($words[0],[0,1,2,4],true))
+            || ($a===0x1044 && $n===16 && $this->validSeasonBlock($words,$expected,$before))
             || ($a===0x106A && $n===2 && $words===$expected && isset($before['pcc'])
                 && $words!==$before['pcc'] && is_int($words[1])
                 && (($words[0]===0 && $words[1]===$before['pcc'][1])
@@ -367,6 +369,7 @@ final class SofarDevice
             $silent=true;
         }
         if ($a===0x106A) $this->verifyPcc($before,$expected,$start);
+        elseif ($a===0x1044) $this->verifySeasonBlock($before,$expected,$start);
         else $this->waitForChange($a,$expected,$before,$silent,$start);
     }
 }

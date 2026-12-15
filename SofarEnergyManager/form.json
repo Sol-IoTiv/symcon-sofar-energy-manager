@@ -33,6 +33,35 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "Saison · Reserven und Schreibfreigabe",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Werte für die nächste Vorschau. „Übernehmen“ speichert nur in Symcon. Für den Wechsel ist zusätzlich die allgemeine manuelle Schreibfreigabe erforderlich."
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "SummerReserve",
+                    "caption": "Sommer · verbleibender SOC im Netzbetrieb in %",
+                    "minimum": 10,
+                    "maximum": 99
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WinterReserve",
+                    "caption": "Winter · verbleibender SOC im Netzbetrieb in %",
+                    "minimum": 30,
+                    "maximum": 99
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "SeasonWrite",
+                    "caption": "Saisonwechsel mit Änderung der Batterie-Entladetiefe zulassen"
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Vorhandene Symcon-Messwerte mitnutzen",
             "items": [
                 {
@@ -131,6 +160,63 @@
         {
             "type": "Label",
             "caption": "Diagnose unter der Instanz · Registerabweichungen mit Vorher-, Soll- und Istwerten, Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Saisonwechsel · Sommer und Winter",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Manuell bleibt der bisherige Betrieb erhalten. Es erfolgt kein automatischer Wechsel. Die Inselreserve bleibt unverändert."
+                },
+                {
+                    "type": "Button",
+                    "caption": "Betriebsart, Reserven und Passiv-Timeout lesen",
+                    "onClick": "IPS_RequestAction($id, 'SeasonRead', 0);"
+                },
+                {
+                    "type": "Select",
+                    "caption": "Zielprofil",
+                    "name": "SeasonChoice",
+                    "value": 0,
+                    "options": [
+                        {
+                            "caption": "Manuell · kein Wechsel",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Sommer · Eigenverbrauch",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Winter · Tarifzeit mit gespeicherter Regel 0",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "Winter erfordert eine freigegebene Regel 0 mit passendem Ziel. Alle freigegebenen Regeln können kostenpflichtig laden. Sommer lädt bei PV-Überschuss ohne zeitliche Verzögerung."
+                },
+                {
+                    "type": "Button",
+                    "caption": "Saisonvorschau · nur lesen",
+                    "onClick": "IPS_RequestAction($id, 'SeasonPreview', (int)$SeasonChoice);"
+                },
+                {
+                    "type": "Label",
+                    "name": "SeasonInfo",
+                    "caption": "Die Vorschau verwendet die in Symcon gespeicherten Reserven. Änderungen zuerst übernehmen."
+                },
+                {
+                    "type": "Button",
+                    "name": "SeasonConfirmButton",
+                    "caption": "Geprüften Saisonwechsel ausführen",
+                    "enabled": false,
+                    "confirm": "Die angezeigten Schritte einschließlich einer möglichen Änderung der Netz-Entladetiefe am Wechselrichter ausführen? Bei einem Abbruch können einzelne Schritte bereits wirksam sein. Danach den Gerätestand prüfen.",
+                    "onClick": "IPS_RequestAction($id, 'SeasonConfirm', (int)$SeasonChoice);"
+                }
+            ]
         },
         {
             "type": "ExpansionPanel",
