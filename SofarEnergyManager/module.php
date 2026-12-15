@@ -2,10 +2,12 @@
 
 require_once __DIR__.'/SofarDevice.php';
 require_once __DIR__.'/TariffEditor.php';
+require_once __DIR__.'/PccEditor.php';
 
 class SofarEnergyManager extends IPSModule
 {
     use SofarTariffEditor;
+    use SofarPccEditor;
 
     // Name, profile, integer (otherwise float). Sources are never written to.
     private const FIELDS = [
@@ -74,6 +76,8 @@ class SofarEnergyManager extends IPSModule
         $this->RegisterVariableString('Rules','Ausgewählte Zeit- und Tarifregel','',34);
         $this->RegisterVariableString('Peak','Spitzenkappung · hinterlegte Grenzwerte','',35);
         $this->RegisterVariableString('TariffStatus','Tarifverwaltung · letzte Aktion','',36);
+        $this->RegisterVariableString('PccReading','Netzbezugsgrenze · Messung und Spielraum','',37);
+        $this->RegisterVariableString('PccStatus','Netzbezugsgrenze · letzte Aktion','',38);
     }
 
     public function ApplyChanges()
@@ -166,6 +170,14 @@ class SofarEnergyManager extends IPSModule
         $this->SetValue('TariffTarget',$d['tou'][4]);
         $this->SetValue('Rules',$info);
         $this->SetValue('Peak','Bezug '.$device->watts($d['peak'],0).' W · Abgabe '.$device->watts($d['peak'],2).' W');
+        // Optional telemetry only. A missing PCC register must not block other functions.
+        try {
+            $words=$device->pccWords();
+            $grid=in_array(self::FIELDS['Grid'][0],$stale,true) ? null : (int)round($this->GetValue('Grid')*1000);
+            $this->displayPcc($words,$grid,false);
+        } catch (RuntimeException $e) {
+            $this->SetValue('PccReading',date('H:i:s').' · PCC-Abfrage fehlgeschlagen · '.$e->getMessage());
+        }
         $this->SetValue('Connection','SP2 · V121202 · Protokoll 1.24 · gelesen');
         $this->SetValue('LastRead',time());
         $this->SetStatus(102);
@@ -229,11 +241,13 @@ class SofarEnergyManager extends IPSModule
 
     private function recordTrace(SofarDevice $device, string $action, string $fault): void
     {
-        $write = $device->attemptedWrite() || in_array($action,['GridStart','GridStop','Confirm','TariffConfirm'],true);
+        $write = $device->attemptedWrite() || in_array($action,['GridStart','GridStop','Confirm','TariffConfirm','PccConfirm'],true);
         if (!$write && $action==='Poll' && $fault==='') return;
         $names=['GridStart'=>'Netzladung starten','GridStop'=>'Netzladung stoppen',
             'Poll'=>'Überwachung','Read'=>'Auslesen','Confirm'=>'Einzeltest',
             'Preview'=>'Vorschau Einzeltest','GridPreview'=>'Vorschau Netzladung',
+            'PccRead'=>'Netzbezugsgrenze lesen','PccPreview'=>'Vorschau Netzbezugsgrenze',
+            'PccConfirm'=>'Netzbezugsgrenze speichern',
             'TariffRead'=>'Tarif lesen','TariffSelect'=>'Tarifplatz wählen',
             'TariffPreview'=>'Tarifvorschau','TariffConfirm'=>'Tarifaktion'];
         $line=date('d.m.Y H:i:s').' · '.$names[$action].' · '.
@@ -259,7 +273,8 @@ class SofarEnergyManager extends IPSModule
     public function RequestAction($Ident, $Value)
     {
         $tariff=in_array($Ident,['TariffRead','TariffSelect','TariffPreview','TariffConfirm'],true);
-        if (!$tariff && !in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
+        $pcc=in_array($Ident,['PccRead','PccPreview','PccConfirm'],true);
+        if (!$pcc && !$tariff && !in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
         $lock = 'SFEM.'.$this->InstanceID;
         if (!IPS_SemaphoreEnter($lock,1000)) {
             if ($Ident !== 'Poll') echo 'Geräteabfrage läuft. Bitte erneut versuchen.';
@@ -273,12 +288,13 @@ class SofarEnergyManager extends IPSModule
             $saved = $this->ReadAttributeString('ChargeJob');
             $job = $saved==='' ? [] : json_decode($saved,true,512,JSON_THROW_ON_ERROR);
             $grid = $grid || ($job && $Ident==='Poll');
-            $device->check(!$job || in_array($Ident,['Read','Poll','GridStop'],true),'Zuerst Netzladung beenden');
+            $device->check(!$job || in_array($Ident,['Read','Poll','GridStop','PccRead'],true),'Zuerst Netzladung beenden');
             $pending = json_decode($this->GetBuffer('Pending'),true);
             if ($Ident !== 'Poll') {
                 $this->SetBuffer('Pending','');
                 $this->UpdateFormField('GridStartButton','enabled',false);
                 $this->UpdateFormField('TariffConfirmButton','enabled',false);
+                $this->UpdateFormField('PccConfirmButton','enabled',false);
             }
             if ($Ident === 'Confirm') {
                 $device->check($this->ReadPropertyBoolean('ManualTests'),'Schreibtests sind gesperrt');
@@ -289,6 +305,11 @@ class SofarEnergyManager extends IPSModule
             }
             $reading = true;
             $device->connect($this->ReadPropertyString('Host'),$this->ReadPropertyInteger('Port'),$this->ReadPropertyInteger('Unit'));
+            if ($pcc) {
+                $reading=false;
+                $this->pccAction($device,$Ident,$Value,$pending);
+                return;
+            }
             if ($tariff) {
                 $reading=false;
                 $this->tariffAction($device,$Ident,$Value,$pending);
@@ -339,6 +360,12 @@ class SofarEnergyManager extends IPSModule
             if ($reading) {
                 $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
                 $this->SetStatus(201);
+            }
+            if ($pcc) {
+                if ($device->attemptedWrite()) $msg='Am Gerät prüfen · keine Wiederholung · '.$msg;
+                $this->UpdateFormField('PccConfirmButton','enabled',false);
+                $this->pccMessage($msg);
+                return;
             }
             if ($tariff) {
                 if ($device->attemptedWrite() || in_array($Ident,['TariffRead','TariffSelect'],true)) {

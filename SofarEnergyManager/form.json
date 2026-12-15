@@ -29,7 +29,7 @@
         {
             "type": "CheckBox",
             "name": "ManualTests",
-            "caption": "Manuelles Schreiben für Tarifverwaltung, Netzladung und Einzeltests zulassen"
+            "caption": "Manuelles Schreiben für Netzbezugsgrenze, Tarifverwaltung, Netzladung und Einzeltests zulassen"
         },
         {
             "type": "ExpansionPanel",
@@ -131,6 +131,62 @@
         {
             "type": "Label",
             "caption": "Diagnose unter der Instanz · Registerabweichungen mit Vorher-, Soll- und Istwerten, Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Netzbezugsbegrenzung · SOFAR PCC",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "Diese Einstellung gilt am Netzanschluss. Sie ändert weder die Tarifladeleistung noch die Wallbox. Hausverbrauch hat Vorrang und kann die Grenze überschreiten."
+                },
+                {
+                    "type": "Button",
+                    "caption": "Netzbezugsgrenze lesen",
+                    "onClick": "IPS_RequestAction($id, 'PccRead', 0);"
+                },
+                {
+                    "type": "Label",
+                    "name": "PccCurrent",
+                    "caption": "Aktuelle Werte mit „Netzbezugsgrenze lesen“ laden. Das ersetzt die Eingaben."
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "PccEnabled",
+                    "caption": "Netzbezugsbegrenzung aktivieren",
+                    "value": false
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "PccWatts",
+                    "caption": "Maximaler Netzbezug in W · 100-W-Schritte",
+                    "minimum": 0,
+                    "maximum": 6553500,
+                    "value": 0
+                },
+                {
+                    "type": "Label",
+                    "caption": "Zum Einschalten eine positive Grenze eintragen. Beim Ausschalten bleibt der bisherige Wattwert im Gerät gespeichert. Die Anzeige des Spielraums berücksichtigt den aktuellen Bezug einschließlich laufender Ladevorgänge."
+                },
+                {
+                    "type": "Button",
+                    "caption": "Vorschau · nur lesen",
+                    "onClick": "IPS_RequestAction($id, 'PccPreview', json_encode([(bool)$PccEnabled, (int)$PccWatts]));"
+                },
+                {
+                    "type": "Label",
+                    "name": "PccInfo",
+                    "caption": "Die Vorschau zeigt die Änderung vor dem Speichern. Das Zusammenspiel mit Tarifzeit muss am Gerät geprüft werden."
+                },
+                {
+                    "type": "Button",
+                    "name": "PccConfirmButton",
+                    "caption": "Netzbezugsgrenze speichern",
+                    "enabled": false,
+                    "confirm": "Die geprüfte Einstellung für den Netzbezug am Wechselrichter speichern? Das kann die Netzladung verändern. Die Einstellung ersetzt keinen Überlastschutz.",
+                    "onClick": "IPS_RequestAction($id, 'PccConfirm', json_encode([(bool)$PccEnabled, (int)$PccWatts]));"
+                }
+            ]
         },
         {
             "type": "ExpansionPanel",

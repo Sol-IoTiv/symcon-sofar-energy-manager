@@ -11,6 +11,19 @@ Modbus-TCP-Modul für SOFAR HYD. Der erste Teststand unterstützt die Kennung SP
 
 Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`). Das Modul fragt diese Messwerte kein zweites Mal beim Wechselrichter ab. Ohne Zuordnung liest es den jeweiligen Registerblock direkt. Standardmäßig aktualisiert ein Timer alle 60 Sekunden Geräteinformationen, Speicherparameter, Betriebsart, die aktuell ausgewählte Zeit- und Tarifregel sowie die Grenzwerte für Spitzenkappung. Das kleinste automatische Intervall beträgt 10 Sekunden. Bei 0 bleiben außerhalb einer laufenden Netzladung nur manuelle Abfragen und die Symcon-Aktualisierungen aktiv.
 
+## Netzbezugsbegrenzung ab 0.3.1
+
+**Netzbezugsbegrenzung · SOFAR PCC** verwaltet die Bezugsgrenze am Netzanschlusspunkt. Bei der Installation bleiben die Einstellungen am Wechselrichter unverändert. Der Grenzwert gilt für den Gesamtbezug in Watt. Die Ladeleistung einer Tarifregel wird separat eingestellt. Es erfolgt kein Wechsel der Betriebsart und keine Ansteuerung einer Wallbox.
+
+1. **Netzbezugsgrenze lesen** lädt Freigabe und Wattwert vom Gerät. Der aktuelle Netzbezug wird für diese Anzeige direkt am SOFAR gelesen. Der Lesevorgang ersetzt die Eingaben.
+2. Zum Aktivieren das Häkchen setzen und einen positiven Wattwert in 100-W-Schritten eintragen. Das Formular bildet den Registerbereich ab. Nur für die Anlage zulässige Werte verwenden. Zum Deaktivieren das Häkchen entfernen. Der im Gerät gespeicherte Wattwert bleibt dabei erhalten.
+3. **Vorschau · nur lesen** vergleicht den Gerätestand mit der Eingabe. Zum Speichern muss manuelles Schreiben freigegeben sein. Die Anpassung ist in Eigenverbrauch und Tarifzeit möglich. Während eines einmaligen Ladeauftrags ist nur das Lesen möglich.
+4. **Netzbezugsgrenze speichern** innerhalb von 60 Sekunden bestätigen. Die Vorschau gilt einmalig. Bei geänderten Eingaben oder Geräteeinstellungen erneut prüfen. Das Modul schreibt die beiden Installateurparameter `0x106A` (Freigabe) und `0x106B` (100 W pro Einheit) gemeinsam und prüft zweimal per FC03. Es wiederholt den Schreibbefehl auch bei fehlender Quittung nicht. Bei einer Abweichung die Diagnose und den tatsächlichen Gerätestand prüfen.
+
+**Spielraum** zeigt den zusätzlich möglichen Netzbezug bis zur aktivierten Grenze. Bei 5.000 W Grenze und 3.800 W Bezug sind das 1.200 W. Bereits laufende Ladevorgänge sind im Bezug enthalten. PV-Einspeisung wird separat angezeigt. Der Spielraum sagt nichts über die aktuelle Ladefreigabe des Akkus aus. Die Variable unter der Instanz nutzt bei der regulären Abfrage den vorhandenen Netzmesswert und eine zusätzliche Leseabfrage für die beiden PCC-Register. Dafür gibt es keinen eigenen Timer und keine zyklischen Schreibzugriffe.
+
+Laut [SOFAR-Handbuch, PCC Purchase Control](https://downloads.sofarsolar.eu/wp-content/uploads/sofar/Manuals/EN/HYD%205-20KTL-3PH_user%20manual_with%20SP-14-digit%20SN_2024-11-28_V8.3_en-EU.pdf#page=98) hat die Versorgung der Verbraucher Vorrang. Der Gesamtbezug kann die Grenze überschreiten. Die Einstellung ersetzt keinen Überlastschutz. Ob die Firmware die Tarifladung bei steigender Last entsprechend drosselt, muss anhand der realen Leistungswerte geprüft werden. Die Rücklesung bestätigt nur den Registerstand.
+
 ## Tarifverwaltung ab 0.3.0
 
 Im Bereich **Tarifverwaltung · dauerhaft im Wechselrichter** lassen sich die vier Ladeplätze 0 bis 3 einzeln verwalten. Die Regeln gelten jährlich nach der Geräteuhr. In der Betriebsart Tarifzeit führt der Wechselrichter sie selbst aus, auch wenn Symcon ausfällt. Diese Funktion hat keinen eigenen Timer. Bei einem Ausfall während der Übertragung bitte den Stand am Wechselrichter kontrollieren.
@@ -135,6 +148,7 @@ Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und 
 ```sh
 php tests/diagnostics.php
 php tests/tariff.php
+php tests/pcc.php
 ```
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
@@ -142,6 +156,8 @@ Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datens
 Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, die schrittweise Übernahme der Tarifregel, das Ausbleiben des Zielmodus oder der Regelübernahme über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle. Weitere Fälle prüfen fremde Transaktionsnummern bei Lese- und Schreibantworten, Gerätewechsel, wiederholte Übertragungsfehler und kurzzeitige oder bleibende Unterschiede zwischen Direkt- und Blockabfrage.
 
 Der Tarif-Test simuliert Auswahl, Jahreswechsel, Wochentage, ungültige Eingaben, abgelaufene Vorschauen, geänderte Geräteeinstellungen, Speichern, Deaktivierung und separate Betriebsartwechsel.
+
+Der PCC-Test prüft die Umrechnung, Sperren, Messwerte, abgelaufene Vorschauen, den gemeinsamen Schreibbefehl, den Erhalt des Grenzwerts beim Ausschalten und die Diagnose bei abweichenden Rückmeldungen.
 
 ## Protokollgrundlage
 

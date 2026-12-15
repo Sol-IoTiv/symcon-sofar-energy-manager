@@ -18,6 +18,8 @@ trait SofarModbusTrace
 
     // Only configuration words from snapshot(). Never serialize the identity or its hash.
     private const BLOCKS = [
+        'meter'  => [0x1060,'PCC-Messung'],
+        'pcc'    => [0x106A,'Netzbezugsgrenze'],
         'mode'   => [0x1110,'Betriebsart'],
         'timing' => [0x1111,'Zeitplan'],
         'tou'    => [0x1120,'Tarifregel'],
