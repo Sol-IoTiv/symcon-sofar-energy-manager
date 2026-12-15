@@ -69,7 +69,8 @@ trait SofarGridCharge
 
     private function setRule(array $rule, array $before): void
     {
-        $this->check(count($rule)===16 && $rule[0]===0 && $rule[15]===0,'Ungültige Regel');
+        $this->check(count($rule)===16 && $rule[0]===$before['tou'][0]
+            && in_array($rule[0],[0,1,2,3],true) && $rule[15]===0,'Ungültige Regel');
         $words=$rule;
         $words[15]=1;
         $this->writeChecked(0x1120,$words,$rule,$before);

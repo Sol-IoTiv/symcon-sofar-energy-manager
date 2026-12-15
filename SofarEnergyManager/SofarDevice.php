@@ -1,12 +1,13 @@
 <?php
 
 require_once __DIR__.'/GridCharge.php';
+require_once __DIR__.'/Tariff.php';
 require_once __DIR__.'/ModbusTrace.php';
 
 /** Modbus TCP for the checked HYD SP2 generation. No arbitrary write API. */
 final class SofarDevice
 {
-    use SofarGridCharge, SofarModbusTrace;
+    use SofarGridCharge, SofarModbusTrace, SofarTariff;
 
     private string $host;
     private int $port;
@@ -244,6 +245,9 @@ final class SofarDevice
     private function waitForChange(int $address, array $expected, array $before, bool $silent, float $start): void
     {
         $rule=$address===0x1120;
+        $select=$rule && count($expected)===1;
+        $length=$rule ? 16 : 1;
+        $candidate=null;
         $key=$rule ? 'tou' : 'mode';
         $target=$rule ? $expected : $expected[0];
         $planned=array_replace($before,[$key=>$target]);
@@ -258,14 +262,14 @@ final class SofarDevice
             $this->stage($step.($rule ? ' · Regelprüfung ' : ' · Modusprüfung ').(++$checks));
             $fresh=$silent && $checks===1;
             try {
-                [$direct,$snapshot]=$this->readPair($address,count($expected),$fresh);
+                [$direct,$snapshot]=$this->readPair($address,$length,$fresh);
             } catch (SofarForeignTransaction $e) {
                 // Restart the entire pair, never the write or the deadline.
                 if (hrtime(true)/1e9 >= $deadline) throw $e;
                 $this->reconnectForVerification($e);
                 $this->check(hrtime(true)/1e9 < $deadline,'Prüffrist bei Neuverbindung abgelaufen');
                 $fresh=true;
-                [$direct,$snapshot]=$this->readPair($address,count($expected),true);
+                [$direct,$snapshot]=$this->readPair($address,$length,true);
             }
             if ($snapshot['device']!==$before['device']) {
                 $this->failComparison($fresh ? 'Gerät nach Neuverbindung gewechselt' : 'Gerätekennung abweichend',
@@ -276,6 +280,24 @@ final class SofarDevice
                     $step.' · Gerätekennung, Modus oder Konfiguration abweichend',$before,$planned,$snapshot);
             }
             $block=$snapshot[$key];
+            // A slot selection has no known payload. Require two stable, complete pairs.
+            if ($select) {
+                foreach ([$direct,$block] as $t) {
+                    $this->check(in_array($t[0],[$before['tou'][0],$expected[0]],true)
+                        && in_array($t[15],[0,1],true),'Unerwartete Tarifauswahl oder Übernahme');
+                }
+                $stable=$direct===$block && $block[0]===$expected[0] && $block[15]===0;
+                if ($stable && $candidate===$block) {
+                    $this->lastSnapshot=$snapshot;
+                    $this->verified++;
+                    $this->events[]='FC03 0x1120 × 16 · Platz #'.$block[0].' zweimal bestätigt';
+                    return;
+                }
+                $candidate=$stable ? $block : null;
+                $next=hrtime(true)/1e9+self::POLL_SECONDS;
+                $this->check($next<=$deadline,'Tarifauswahl nicht stabil bestätigt. Erneut lesen.');
+                continue;
+            }
             if ($direct===$target && $block===$target) {
                 $this->lastSnapshot=$snapshot;
                 $this->verified++;
@@ -323,7 +345,10 @@ final class SofarDevice
         $n=count($words);
         $this->check(count($expected)===$n,'Unvollständige Prüfdaten');
         $this->check(($a===0x1110 && $n===1 && $expected===$words && in_array($words[0],[0,1,2,4],true))
-            || ($a===0x1120 && $n===16 && $words[0]===0 && $words[15]===1
+            || ($a===0x1120 && $n===1 && $words===$expected && in_array($words[0],[0,1,2,3],true)
+                && $words[0]!==$before['tou'][0])
+            || ($a===0x1120 && $n===16 && in_array($words[0],[0,1,2,3],true)
+                && $words[0]===$before['tou'][0] && $words[15]===1
                 && $expected===array_replace($words,[15=>0])),
             'Registerblock gesperrt');
         $header = pack('Cnn',16,$a,$n);

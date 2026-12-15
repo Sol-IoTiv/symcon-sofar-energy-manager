@@ -11,6 +11,22 @@ Modbus-TCP-Modul für SOFAR HYD. Der erste Teststand unterstützt die Kennung SP
 
 Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`). Das Modul fragt diese Messwerte kein zweites Mal beim Wechselrichter ab. Ohne Zuordnung liest es den jeweiligen Registerblock direkt. Standardmäßig aktualisiert ein Timer alle 60 Sekunden Geräteinformationen, Speicherparameter, Betriebsart, die aktuell ausgewählte Zeit- und Tarifregel sowie die Grenzwerte für Spitzenkappung. Das kleinste automatische Intervall beträgt 10 Sekunden. Bei 0 bleiben außerhalb einer laufenden Netzladung nur manuelle Abfragen und die Symcon-Aktualisierungen aktiv.
 
+## Tarifverwaltung ab 0.3.0
+
+Im Bereich **Tarifverwaltung · dauerhaft im Wechselrichter** lassen sich die vier Ladeplätze 0 bis 3 einzeln verwalten. Die Regeln gelten jährlich nach der Geräteuhr. In der Betriebsart Tarifzeit führt der Wechselrichter sie selbst aus, auch wenn Symcon ausfällt. Diese Funktion hat keinen eigenen Timer. Bei einem Ausfall während der Übertragung bitte den Stand am Wechselrichter kontrollieren.
+
+1. **Aktuellen Platz lesen** lädt die am Gerät ausgewählte Regel ins Formular (nur FC03). Das Öffnen des Formulars speichert nichts. Ein neuer Lesevorgang verwirft den Entwurf.
+2. Für einen anderen Platz die Nummer wählen und **Platz auswählen und laden** bestätigen. Das erfordert die Freigabe für manuelles Schreiben. Der Wechselrichter bekommt bei einem Wechsel nur die Platznummer (FC16, ein Wort ab 0x1120). Das Modul prüft zweimal die vollständige Rückmeldung. Die Auswahl schaltet keine Regel ein.
+3. Freigabe, Start und Ende, Ziel-SOC (30–100 %), Akku-Ladeleistung (100–5.000 W), Kalenderzeitraum und Wochentage festlegen. Ein Winterzeitraum kann über den Jahreswechsel gehen. Ein tägliches Zeitfenster über Mitternacht auf zwei Regeln aufteilen. Bei belegten Plätzen die vorhandenen Daten prüfen. Nur einfache Laderegeln ohne Zusatzfunktionen werden unterstützt.
+4. Im Eigenverbrauch **Regel speichern** wählen, **Vorschau · nur lesen** prüfen und innerhalb von 60 Sekunden **Geprüfte Aktion ausführen** bestätigen. Das Modul schreibt nur eine geänderte Regel (16 Wörter ab 0x1120 mit Übernahmeflag) und prüft die Rücklesung. Um eine Regel auszuschalten, die Freigabe entfernen und die Änderung genauso speichern.
+5. Alle freigegebenen Regeln prüfen. Bei Überschneidungen hat die niedrigste Nummer Vorrang. Eine gespeicherte, freigegebene Regel laden, **Tarifzeit einschalten** wählen und erneut Vorschau und Bestätigung durchführen. Der Wechsel gilt für alle Regeln und kann Stromkosten verursachen. **Zurück zu Eigenverbrauch** beendet die Tarifzeit und erhält die Regeln.
+
+Das SOC-Ziel gilt für die Netzladung im Zeitfenster. Eine gesonderte Einschaltschwelle, eine saisonale Änderung der Entladegrenzen und eine laufende Leistungsregelung nach Hauslast sind nicht enthalten. Die Ladeleistung ist keine Begrenzung des gesamten Netzbezugs. Die zulässigen Leistungsgrenzen von Akku und Wechselrichter beachten. Das Modul ändert weder DOD noch EOD.
+
+**Zeitfenster beachten.** SOFAR beschreibt im [G3-Protokoll V1.29 im Firmwarepaket](https://downloads.sofarsolar.eu/wp-content/uploads/sofar/Firmware/_____Archie/HYD%205-20KTL-3PH_Firmware_V121202-BTS%205K%20BMS-V011526%20PCU-V011526%20BDU-V010010%20%28WIFI%20Logger%29.zip) bei Register `0x1124` eine Entladesperre nach Erreichen des Ladeziels. Bei ganztägiger Tarifzeit kann dadurch auch der Anteil oberhalb des Ziels im Akku bleiben. Für die eigene Firmware zunächst ein kurzes Fenster prüfen. Die vier Plätze orientieren sich am [HYD-Handbuch für SP mit 14 Stellen, Abschnitt 7.3.2](https://downloads.sofarsolar.eu/wp-content/uploads/sofar/Manuals/EN/HYD%205-20KTL-3PH_user%20manual_with%20SP-14-digit%20SN_2024-11-28_V8.3_en-EU.pdf).
+
+Während eines einmaligen Ladeauftrags ist die Tarifverwaltung gesperrt. Vor einer späteren einmaligen Netzladung wieder Eigenverbrauch wählen, alle Regeln deaktivieren und Platz 0 laden. Bei einer Abweichung die letzte Aktion und das Modbus-Protokoll unter der Instanz prüfen. Unbestätigte Schreibvorgänge werden nicht automatisch wiederholt.
+
 ## Einmalige Netzladung mit zwei Eingaben ab 0.2.7
 
 | Eingabe | Vorgabe | Bereich im Modul |
@@ -20,7 +36,7 @@ Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`)
 
 Die Leistung ist ein Sollwert für den Akku. Hausverbrauch, PV-Ertrag und Verluste beeinflussen den tatsächlichen Netzbezug. Die Modulgrenze von 5.000 W ist keine Angabe zur Nennleistung der Anlage. Innerhalb der zulässigen Leistungsgrenzen von Wechselrichter und Speicher bleiben. Die Prüfung anhand von Batteriespannung und konfigurierter Ladestromgrenze kann die aktuelle Freigabe des Batteriemanagements nicht vorhersagen. Die Entladegrenzen bleiben unverändert.
 
-1. Eigenverbrauch, eine deaktivierte Tarifregel 0 mit 1 bis 5.000 W sowie DOD 20 % und EOD 90 % sind erforderlich. Am Wechselrichter prüfen, dass alle übrigen Tarifregeln aus sind. Das Modul liest nur Regel 0. Für den Start müssen manuelle Tests erlaubt sein.
+1. Eigenverbrauch, eine ausgewählte, deaktivierte Tarifregel 0 mit 1 bis 5.000 W sowie DOD 20 % und EOD 90 % sind erforderlich. Am Wechselrichter prüfen, dass alle übrigen Tarifregeln aus sind. Die einmalige Netzladung prüft nur Regel 0. Für den Start muss manuelles Schreiben erlaubt sein.
 2. Beide Werte eingeben und **Netzladung prüfen · nur lesen** wählen. Die Vorschau zeigt SOC, Ziel, Leistung und spätestes Ende nach Geräteuhr. Die Regel gilt heute und morgen jeweils von 00:00 bis 23:59 Uhr, am 31. Dezember nur noch am selben Tag. Bei unplausibler Geräteuhr oder bereits erreichtem Ziel bricht die Prüfung ab.
 3. Innerhalb von 60 Sekunden **Netzladung starten** einmal betätigen und die Rückfrage bestätigen. Es entstehen Stromkosten. Bei geänderten Eingaben, geänderten Geräteeinstellungen oder abgelaufener Vorschau erneut prüfen. Ein Code ist nur für die separaten Einzeltests nötig.
 4. Das Modul sichert den kompletten ursprünglichen Regelblock in einem Symcon-Attribut. Nach erfolgreicher Rücklesung der befristeten Regel 0 schaltet es auf Tarifzeit. Anschließend die tatsächliche Ladeleistung und den SOC kontrollieren. Der Status allein weist keinen Energiefluss nach.
@@ -118,11 +134,14 @@ Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und 
 
 ```sh
 php tests/diagnostics.php
+php tests/tariff.php
 ```
 
 Die Tests für Protokoll und Netzladung nutzen einen synthetischen Modbus-Datenstrom ohne Netzwerkzugriff. Sie prüfen Skalierung, Schreibgrenzen, ungültige Änderungen, Bestätigungsfrist, Rücklesung und Wiederherstellung. Die Diagnosefälle simulieren unter anderem abgebrochene Antworten, falsche Quittungen, Ausnahmeantworten, Sollwertabweichungen und Verbindungsfehler.
 
 Zusätzlich prüft `python tests/loopback.py` mit Python 3 und PHP im Suchpfad das Verhalten bei echten TCP-Zeitüberschreitungen. Alternativ kann der PHP-Pfad als erstes Argument angegeben werden. Die Server binden ausschließlich an die lokale Loopback-Adresse. Die Tests simulieren Start und Rückstellung bei 80 % mit und ohne Quittungen, verzögerte Moduswechsel, die schrittweise Übernahme der Tarifregel, das Ausbleiben des Zielmodus oder der Regelübernahme über 30 Sekunden und fremde Änderungen. Sie kontrollieren Zeitabstände und Anzahl der tatsächlich gesendeten Schreibbefehle. Weitere Fälle prüfen fremde Transaktionsnummern bei Lese- und Schreibantworten, Gerätewechsel, wiederholte Übertragungsfehler und kurzzeitige oder bleibende Unterschiede zwischen Direkt- und Blockabfrage.
+
+Der Tarif-Test simuliert Auswahl, Jahreswechsel, Wochentage, ungültige Eingaben, abgelaufene Vorschauen, geänderte Geräteeinstellungen, Speichern, Deaktivierung und separate Betriebsartwechsel.
 
 ## Protokollgrundlage
 

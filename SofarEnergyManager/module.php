@@ -1,9 +1,12 @@
 <?php
 
 require_once __DIR__.'/SofarDevice.php';
+require_once __DIR__.'/TariffEditor.php';
 
 class SofarEnergyManager extends IPSModule
 {
+    use SofarTariffEditor;
+
     // Name, profile, integer (otherwise float). Sources are never written to.
     private const FIELDS = [
         'PV' => ['PV gesamt', '~Power', false],
@@ -70,11 +73,13 @@ class SofarEnergyManager extends IPSModule
         $this->RegisterVariableInteger('TariffTarget','SOC-Ziel der ausgelesenen Tarifregel','~Intensity.100',33);
         $this->RegisterVariableString('Rules','Ausgewählte Zeit- und Tarifregel','',34);
         $this->RegisterVariableString('Peak','Spitzenkappung · hinterlegte Grenzwerte','',35);
+        $this->RegisterVariableString('TariffStatus','Tarifverwaltung · letzte Aktion','',36);
     }
 
     public function ApplyChanges()
     {
         parent::ApplyChanges();
+        $this->SetBuffer('TariffLoaded','');
         $this->SetTimerInterval('ConfigRead',$this->ReadAttributeString('ChargeJob')!=='' ? 60000 : 0);
         $this->SetBuffer('Pending','');
         $this->setupFields();
@@ -224,11 +229,13 @@ class SofarEnergyManager extends IPSModule
 
     private function recordTrace(SofarDevice $device, string $action, string $fault): void
     {
-        $write = $device->attemptedWrite() || in_array($action,['GridStart','GridStop','Confirm'],true);
+        $write = $device->attemptedWrite() || in_array($action,['GridStart','GridStop','Confirm','TariffConfirm'],true);
         if (!$write && $action==='Poll' && $fault==='') return;
         $names=['GridStart'=>'Netzladung starten','GridStop'=>'Netzladung stoppen',
             'Poll'=>'Überwachung','Read'=>'Auslesen','Confirm'=>'Einzeltest',
-            'Preview'=>'Vorschau Einzeltest','GridPreview'=>'Vorschau Netzladung'];
+            'Preview'=>'Vorschau Einzeltest','GridPreview'=>'Vorschau Netzladung',
+            'TariffRead'=>'Tarif lesen','TariffSelect'=>'Tarifplatz wählen',
+            'TariffPreview'=>'Tarifvorschau','TariffConfirm'=>'Tarifaktion'];
         $line=date('d.m.Y H:i:s').' · '.$names[$action].' · '.
             ($fault==='' ? 'OK' : 'Fehler · '.$fault).' | '.$device->report();
         if ($fault!=='') $this->SetValue('LastFault',$line);
@@ -251,7 +258,8 @@ class SofarEnergyManager extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
-        if (!in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
+        $tariff=in_array($Ident,['TariffRead','TariffSelect','TariffPreview','TariffConfirm'],true);
+        if (!$tariff && !in_array($Ident,['Poll','Read','Preview','Confirm','GridPreview','GridStart','GridStop'],true)) throw new InvalidArgumentException('Unbekannte Aktion');
         $lock = 'SFEM.'.$this->InstanceID;
         if (!IPS_SemaphoreEnter($lock,1000)) {
             if ($Ident !== 'Poll') echo 'Geräteabfrage läuft. Bitte erneut versuchen.';
@@ -270,6 +278,7 @@ class SofarEnergyManager extends IPSModule
             if ($Ident !== 'Poll') {
                 $this->SetBuffer('Pending','');
                 $this->UpdateFormField('GridStartButton','enabled',false);
+                $this->UpdateFormField('TariffConfirmButton','enabled',false);
             }
             if ($Ident === 'Confirm') {
                 $device->check($this->ReadPropertyBoolean('ManualTests'),'Schreibtests sind gesperrt');
@@ -280,6 +289,11 @@ class SofarEnergyManager extends IPSModule
             }
             $reading = true;
             $device->connect($this->ReadPropertyString('Host'),$this->ReadPropertyInteger('Port'),$this->ReadPropertyInteger('Unit'));
+            if ($tariff) {
+                $reading=false;
+                $this->tariffAction($device,$Ident,$Value,$pending);
+                return;
+            }
             if ($grid) {
                 $reading = false;
                 $this->gridAction($device,$Ident,$Value,$pending,$job);
@@ -325,6 +339,15 @@ class SofarEnergyManager extends IPSModule
             if ($reading) {
                 $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
                 $this->SetStatus(201);
+            }
+            if ($tariff) {
+                if ($device->attemptedWrite() || in_array($Ident,['TariffRead','TariffSelect'],true)) {
+                    $this->SetBuffer('TariffLoaded','');
+                }
+                if ($device->attemptedWrite()) $msg='Am Gerät prüfen · keine Wiederholung · '.$msg;
+                $this->UpdateFormField('TariffConfirmButton','enabled',false);
+                $this->tariffMessage($msg);
+                return;
             }
             if ($grid) {
                 if ($Ident==='GridPreview' && empty($job)) {

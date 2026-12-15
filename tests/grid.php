@@ -6,6 +6,7 @@ class IPSModule {
     function GetValue($k){return $this->variables[$k]??'';}
     function SetValue($k,$v){$this->variables[$k]=$v;}
     function SetBuffer($k,$v){$this->buffers[$k]=$v;}
+    function GetBuffer($k){return $this->buffers[$k]??'';}
     function UpdateFormField($k,$field,$value){$this->fields[$k]=$value;}
     function ReadPropertyBoolean($k){return $this->enabled;}
     function ReadPropertyInteger($k){return 0;}

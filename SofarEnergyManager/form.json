@@ -29,7 +29,7 @@
         {
             "type": "CheckBox",
             "name": "ManualTests",
-            "caption": "Manuelle Schreibtests und bestätigten Start der Netzladung zulassen"
+            "caption": "Manuelles Schreiben für Tarifverwaltung, Netzladung und Einzeltests zulassen"
         },
         {
             "type": "ExpansionPanel",
@@ -131,6 +131,221 @@
         {
             "type": "Label",
             "caption": "Diagnose unter der Instanz · Registerabweichungen mit Vorher-, Soll- und Istwerten, Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Tarifverwaltung · dauerhaft im Wechselrichter",
+            "items": [
+                {
+                    "type": "Label",
+                    "caption": "1. Tarifplatz laden. Der Wechselrichter zeigt immer nur einen Platz. Laden ersetzt den Entwurf im Formular."
+                },
+                {
+                    "type": "Button",
+                    "caption": "Aktuellen Platz lesen · nur lesen",
+                    "onClick": "IPS_RequestAction($id, 'TariffRead', 0);"
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "Select",
+                            "name": "TariffSlot",
+                            "caption": "Tarifplatz",
+                            "value": 0,
+                            "options": [
+                                {
+                                    "caption": "0",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "1",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "2",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "3",
+                                    "value": 3
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Platz auswählen und laden",
+                            "confirm": "Bei einem anderen Platz schreibt das Modul die Platznummer an den Wechselrichter. Die Regel und Betriebsart bleiben unverändert. Platz laden?",
+                            "onClick": "IPS_RequestAction($id, 'TariffSelect', (int)$TariffSlot);"
+                        }
+                    ]
+                },
+                {
+                    "type": "ValidationTextBox",
+                    "name": "TariffSource",
+                    "caption": "Gerätestand",
+                    "value": "",
+                    "visible": false
+                },
+                {
+                    "type": "Label",
+                    "caption": "2. Laderegel bearbeiten. Gespeichert wird im Eigenverbrauch. Das Ladeziel gilt für die Netzladung. Die Entladegrenzen bleiben unverändert."
+                },
+                {
+                    "type": "Label",
+                    "caption": "Nach Erreichen des Ladeziels kann der Wechselrichter die Entladung bis zum Ende des Zeitfensters sperren. Bei ganztägiger Tarifzeit kann dadurch auch PV-Überschuss im Akku bleiben."
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "TariffEnabled",
+                    "caption": "Regel in Tarifzeit freigeben",
+                    "value": false
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TariffFrom",
+                            "caption": "Beginn (HH:MM)",
+                            "value": "00:00"
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TariffTo",
+                            "caption": "Ende (HH:MM)",
+                            "value": "23:59"
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "NumberSpinner",
+                            "name": "TariffSOC",
+                            "caption": "Ziel-SOC in %",
+                            "minimum": 30,
+                            "maximum": 100,
+                            "value": 80
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "TariffWatts",
+                            "caption": "Akku-Ladeleistung in W",
+                            "minimum": 100,
+                            "maximum": 5000,
+                            "value": 1000
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TariffFirst",
+                            "caption": "Gültig ab (TT.MM.)",
+                            "value": "01.01."
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TariffLast",
+                            "caption": "Gültig bis (TT.MM.)",
+                            "value": "31.12."
+                        }
+                    ]
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffMon",
+                            "caption": "Mo",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffTue",
+                            "caption": "Di",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffWed",
+                            "caption": "Mi",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffThu",
+                            "caption": "Do",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffFri",
+                            "caption": "Fr",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffSat",
+                            "caption": "Sa",
+                            "value": true
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "TariffSun",
+                            "caption": "So",
+                            "value": true
+                        }
+                    ]
+                },
+                {
+                    "type": "Label",
+                    "caption": "3. Aktion wählen und prüfen. Tarifzeit gilt für alle freigegebenen Regeln. Bei Überschneidungen hat die niedrigste Nummer Vorrang."
+                },
+                {
+                    "type": "Select",
+                    "name": "TariffTask",
+                    "caption": "Aktion",
+                    "value": 0,
+                    "options": [
+                        {
+                            "caption": "Regel speichern · Eigenverbrauch bleibt",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Tarifzeit einschalten",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Zurück zu Eigenverbrauch",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
+                    "type": "Button",
+                    "caption": "Vorschau · nur lesen",
+                    "onClick": "IPS_RequestAction($id, 'TariffPreview', json_encode([(string)$TariffSource, [(int)$TariffTask, (int)$TariffSlot, (bool)$TariffEnabled, (string)$TariffFrom, (string)$TariffTo, (int)$TariffSOC, (int)$TariffWatts, (string)$TariffFirst, (string)$TariffLast, (bool)$TariffMon, (bool)$TariffTue, (bool)$TariffWed, (bool)$TariffThu, (bool)$TariffFri, (bool)$TariffSat, (bool)$TariffSun]]));"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Zuerst einen Platz laden. Die Eingaben sind bis dahin Beispiele.",
+                    "name": "TariffInfo"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Geprüfte Aktion ausführen",
+                    "name": "TariffConfirmButton",
+                    "enabled": false,
+                    "confirm": "Die angezeigte Aktion jetzt am Wechselrichter ausführen? Regeln werden dauerhaft gespeichert. Beim Einschalten der Tarifzeit können alle freigegebenen Regeln Netzbezug und Kosten auslösen.",
+                    "onClick": "IPS_RequestAction($id, 'TariffConfirm', json_encode([(string)$TariffSource, [(int)$TariffTask, (int)$TariffSlot, (bool)$TariffEnabled, (string)$TariffFrom, (string)$TariffTo, (int)$TariffSOC, (int)$TariffWatts, (string)$TariffFirst, (string)$TariffLast, (bool)$TariffMon, (bool)$TariffTue, (bool)$TariffWed, (bool)$TariffThu, (bool)$TariffFri, (bool)$TariffSat, (bool)$TariffSun]]));"
+                }
+            ]
         },
         {
             "type": "Label",
