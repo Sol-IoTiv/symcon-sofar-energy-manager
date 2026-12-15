@@ -46,6 +46,7 @@ trait SofarTariffEditor
         }
 
         $t=$d['tou'];
+        $this->rememberSettings($d);
         $fields=$device->tariffFields($t);
         $message=$result.' · '.(SofarDevice::MODES[$d['mode']]??'Sondermodus').' · '.$device->tariffLabel($t);
         if ($t[1]===0 && array_sum(array_slice($t,2))===0) {
@@ -58,6 +59,7 @@ trait SofarTariffEditor
         $source=hash('sha256',serialize($d));
         $this->SetBuffer('TariffLoaded',$source);
         $this->UpdateFormField('TariffSource','value',$source);
+        $this->UpdateFormField('TariffEditor','visible',true);
         $this->tariffMessage($message);
         $this->SetValue('Mode',SofarDevice::MODES[$d['mode']]??'Unbekannt ('.$d['mode'].')');
         $this->SetValue('TariffTarget',$t[4]);

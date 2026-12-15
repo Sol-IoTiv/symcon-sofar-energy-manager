@@ -2,18 +2,28 @@
 
 Modbus-TCP-Modul für SOFAR HYD. Der erste Teststand unterstützt die Kennung SP2 mit 14 Stellen, Hardware V001, Firmware V121202 auf allen drei Controllern und Protokoll 1.24. Bei anderer Kennung bricht die Abfrage ab. Der Modulstand ist experimentell. Hardware-Schreibtests sind noch offen.
 
+## Instanzübersicht ab 0.4.0
+
+Die Übersicht verwendet die letzte Abfrage. Das Öffnen des Formulars erzeugt keine Gerätekommunikation. **Jetzt auslesen** aktualisiert den Stand und verwirft wie bisher ausstehende Bestätigungen. Die Balken zeigen Akkustand und Auslastung der aktiven Bezugsgrenze. Bei Überschreitung steht der Mehrbezug in Watt daneben. Die Ladeleistung des Akkus und der saldierte Bezug am Hausanschluss können unterschiedlich sein.
+
+- **Saison & Reserven** zeigt die Restladung bei Netz- und Inselbetrieb. Sommer und Winter sind aus Betriebsart und Reserven abgeleitet. Für die Anzeige Winter muss auch die gelesene Regel 0 mit passendem Ziel freigegeben sein. Der angezeigte Platz belegt nicht, welche Regel gerade greift.
+- **Netzbezugsgrenze** zeigt den Grenzwert am Hausanschluss. Unter **Tarife** erscheinen die Eingaben erst nach dem Laden eines Platzes. Uhrzeiten, Gültigkeit und Tage stehen unter **Zeitfenster, Datum & Wochentage**.
+- **Einmalige Netzladung** nennt bei einer Sperre die Ursache. Der Start erscheint nach einer gültigen Vorschau mit Schreibfreigabe. Stopp ist nur für einen gespeicherten Einzelauftrag sichtbar, auch bei Kommunikationsfehlern. Eine dauerhaft aktivierte Tarifzeit lässt sich über **Tarife** beenden.
+- **Diagnose & Einzeltests** bündelt Abfragestatus, Registerabweichungen, Protokolle und manuelle Einzeltests. Bei einem neuen Aktionsfehler öffnet sich die Diagnose. Ältere Fehler bleiben nach einer erfolgreichen Abfrage im Verlauf einsehbar.
+- **Einrichtung & Freigaben** enthält die Verbindung, Messquellen, Saisonvorgaben und Schreibrechte. Änderungen mit **Übernehmen** in Symcon speichern. Nach einem Update die Instanzkonfiguration neu öffnen.
+
 ## Einrichten
 
 1. In der Symcon-Modulverwaltung `https://github.com/Sol-IoTiv/symcon-sofar-energy-manager.git` hinzufügen. Eine Instanz „Sofar Energy Manager“ anlegen.
 2. IPv4-Adresse, TCP-Port und Geräteadresse der Modbus-TCP-Verbindung eintragen. Das Gateway muss zusätzliche kurzzeitige Verbindungen unterstützen. Ein reiner RTU-Tunnel genügt nicht.
-3. Unter **Vorhandene Symcon-Messwerte mitnutzen** die bereits abgefragten Variablen in den angegebenen Einheiten auswählen. Netzbezug hat negatives Vorzeichen. Änderungen übernehmen und **Jetzt auslesen** wählen.
+3. Unter **Einrichtung & Freigaben → Messwerte aus Symcon** die bereits abgefragten Variablen in den angegebenen Einheiten auswählen. Netzbezug hat negatives Vorzeichen. Änderungen übernehmen und **Jetzt auslesen** wählen.
 4. Unter der Instanz Zeitpunkt, Messquellen und Betriebsart kontrollieren. Die Anzeige behält bei einem Fehler die letzten Werte bei. Quellen älter als 120 Sekunden werden bei der nächsten Prüfung gekennzeichnet.
 
 Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`). Das Modul fragt diese Messwerte kein zweites Mal beim Wechselrichter ab. Ohne Zuordnung liest es den jeweiligen Registerblock direkt. Standardmäßig aktualisiert ein Timer alle 60 Sekunden Geräteinformationen, Speicherparameter, Betriebsart, die aktuell ausgewählte Zeit- und Tarifregel sowie die Grenzwerte für Spitzenkappung. Das kleinste automatische Intervall beträgt 10 Sekunden. Bei 0 bleiben außerhalb einer laufenden Netzladung nur manuelle Abfragen und die Symcon-Aktualisierungen aktiv.
 
 ## Saisonwechsel ab 0.3.2
 
-Der Wechsel erfolgt nur nach einer manuellen Vorschau und Bestätigung. Installation, Übernehmen der Symcon-Einstellungen und Timer lösen keinen Saisonwechsel aus. Im Abschnitt **Saison · Reserven und Schreibfreigabe** stehen die gewünschten verbleibenden SOC-Werte für Netzbetrieb. Vor Änderungen zuerst die Batterie- und Anlagenfreigaben prüfen. **Betriebsart, Reserven und Passiv-Timeout lesen** zeigt den aktuellen Gerätestand.
+Der Wechsel erfolgt nur nach einer manuellen Vorschau und Bestätigung. Installation, Übernehmen der Symcon-Einstellungen und Timer lösen keinen Saisonwechsel aus. Im Abschnitt **Einrichtung & Freigaben → Saisonvorgaben** stehen die gewünschten verbleibenden SOC-Werte für Netzbetrieb. Vor Änderungen zuerst die Batterie- und Anlagenfreigaben prüfen. **Betriebsart, Reserven und Passiv-Timeout lesen** zeigt den aktuellen Gerätestand.
 
 | Auswahl | Betriebsart | Voreinstellung | Verhalten |
 |---|---|---:|---|
@@ -23,7 +33,7 @@ Der Wechsel erfolgt nur nach einer manuellen Vorschau und Bestätigung. Installa
 
 Die Netzreserve kann zwischen der bestehenden Inselreserve und 99 % liegen, im Sommer mindestens 10 %, im Winter mindestens 30 %. Der Wintertarif wird nicht automatisch umgeschrieben. Zeitfenster und Wochentage sowie alle weiteren freigegebenen Regeln prüfen. Netzladung kann Stromkosten verursachen. Die Profile lassen die Inselreserve, den EPS-Puffer, die Tarifblöcke und die PCC-Grenze unverändert. Eine zeitversetzte PV-Ladung, Prognoseregelung, eine Wallboxsteuerung und Passivmodus sind nicht Bestandteil der Profile.
 
-1. Gewünschte Reserven in Symcon speichern. Unter **Saisonwechsel · Sommer und Winter** das Ziel wählen und die Vorschau prüfen.
+1. Gewünschte Reserven in Symcon speichern. Unter **Saison & Reserven** das Ziel wählen und die Vorschau prüfen.
 2. Für eine Änderung werden sowohl die allgemeine manuelle Schreibfreigabe als auch die separate, standardmäßig ausgeschaltete Freigabe für Saisonwechsel benötigt. Nach Änderungen der Eigenschaften die Vorschau neu erstellen. Die Bestätigung gilt einmalig für 60 Sekunden. Während der einmaligen Netzladung bleibt der Wechsel gesperrt.
 3. Das Modul vergleicht die Geräteeinstellungen erneut. Wenn die Netzreserve geändert werden muss, wechselt es zuerst in Eigenverbrauch. Es überspringt unveränderte Schritte und bestätigt jeden Schreibvorgang durch Rücklesung. Bei einem Abbruch können vorherige Schritte bereits wirksam sein. Es gibt keinen automatischen Wiederholungsversuch und keine automatische Rückstellung. Betriebsart, Entladetiefen und Protokoll am Gerät prüfen und danach die separate Schreibfreigabe wieder deaktivieren.
 
@@ -33,7 +43,7 @@ Der Passiv-Timeout wird ausschließlich ausgelesen. Laut SOFAR deaktiviert der W
 
 ## Netzbezugsbegrenzung ab 0.3.1
 
-**Netzbezugsbegrenzung · SOFAR PCC** verwaltet die Bezugsgrenze am Netzanschlusspunkt. Bei der Installation bleiben die Einstellungen am Wechselrichter unverändert. Der Grenzwert gilt für den Gesamtbezug in Watt. Die Ladeleistung einer Tarifregel wird separat eingestellt. Es erfolgt kein Wechsel der Betriebsart und keine Ansteuerung einer Wallbox.
+**Netzbezugsgrenze** verwaltet die Bezugsgrenze am Netzanschlusspunkt. Bei der Installation bleiben die Einstellungen am Wechselrichter unverändert. Der Grenzwert gilt für den Gesamtbezug in Watt. Die Ladeleistung einer Tarifregel wird separat eingestellt. Es erfolgt kein Wechsel der Betriebsart und keine Ansteuerung einer Wallbox.
 
 1. **Netzbezugsgrenze lesen** lädt Freigabe und Wattwert vom Gerät. Der aktuelle Netzbezug wird für diese Anzeige direkt am SOFAR gelesen. Der Lesevorgang ersetzt die Eingaben.
 2. Zum Aktivieren das Häkchen setzen und einen positiven Wattwert in 100-W-Schritten eintragen. Das Formular bildet den Registerbereich ab. Nur für die Anlage zulässige Werte verwenden. Zum Deaktivieren das Häkchen entfernen. Der im Gerät gespeicherte Wattwert bleibt dabei erhalten.
@@ -46,7 +56,7 @@ Laut [SOFAR-Handbuch, PCC Purchase Control](https://downloads.sofarsolar.eu/wp-c
 
 ## Tarifverwaltung ab 0.3.0
 
-Im Bereich **Tarifverwaltung · dauerhaft im Wechselrichter** lassen sich die vier Ladeplätze 0 bis 3 einzeln verwalten. Die Regeln gelten jährlich nach der Geräteuhr. In der Betriebsart Tarifzeit führt der Wechselrichter sie selbst aus, auch wenn Symcon ausfällt. Diese Funktion hat keinen eigenen Timer. Bei einem Ausfall während der Übertragung bitte den Stand am Wechselrichter kontrollieren.
+Im Bereich **Tarife** lassen sich die vier Ladeplätze 0 bis 3 einzeln verwalten. Die Regeln gelten jährlich nach der Geräteuhr. In der Betriebsart Tarifzeit führt der Wechselrichter sie selbst aus, auch wenn Symcon ausfällt. Diese Funktion hat keinen eigenen Timer. Bei einem Ausfall während der Übertragung bitte den Stand am Wechselrichter kontrollieren.
 
 1. **Aktuellen Platz lesen** lädt die am Gerät ausgewählte Regel ins Formular (nur FC03). Das Öffnen des Formulars speichert nichts. Ein neuer Lesevorgang verwirft den Entwurf.
 2. Für einen anderen Platz die Nummer wählen und **Platz auswählen und laden** bestätigen. Das erfordert die Freigabe für manuelles Schreiben. Der Wechselrichter bekommt bei einem Wechsel nur die Platznummer (FC16, ein Wort ab 0x1120). Das Modul prüft zweimal die vollständige Rückmeldung. Die Auswahl schaltet keine Regel ein.
@@ -166,6 +176,7 @@ Bei unklarer Rückmeldung zuerst eine frische Abfrage abwarten, Betriebsart und 
 ## Offline-Test
 
 ```sh
+php tests/overview.php
 php tests/diagnostics.php
 php tests/tariff.php
 php tests/pcc.php

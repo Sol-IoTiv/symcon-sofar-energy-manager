@@ -4,12 +4,14 @@ require_once __DIR__.'/SofarDevice.php';
 require_once __DIR__.'/TariffEditor.php';
 require_once __DIR__.'/PccEditor.php';
 require_once __DIR__.'/SeasonEditor.php';
+require_once __DIR__.'/Overview.php';
 
 class SofarEnergyManager extends IPSModule
 {
     use SofarTariffEditor;
     use SofarPccEditor;
     use SofarSeasonEditor;
+    use SofarOverview;
 
     // Name, profile, integer (otherwise float). Sources are never written to.
     private const FIELDS = [
@@ -89,6 +91,8 @@ class SofarEnergyManager extends IPSModule
     public function ApplyChanges()
     {
         parent::ApplyChanges();
+        $this->SetBuffer('OverviewState','');
+        $this->SetBuffer('OverviewError','');
         $this->SetBuffer('TariffLoaded','');
         $this->SetTimerInterval('ConfigRead',$this->ReadAttributeString('ChargeJob')!=='' ? 60000 : 0);
         $this->SetBuffer('Pending','');
@@ -176,6 +180,8 @@ class SofarEnergyManager extends IPSModule
         $this->SetValue('TariffTarget',$d['tou'][4]);
         $this->SetValue('Rules',$info);
         $this->SetValue('Peak','Bezug '.$device->watts($d['peak'],0).' W · Abgabe '.$device->watts($d['peak'],2).' W');
+        $this->rememberSettings($d);
+        $this->rememberOverview(['sample'=>time(),'missing'=>$stale,'pcc'=>null,'grid'=>null]);
         // Optional telemetry only. A missing PCC register must not block other functions.
         try {
             $words=$device->pccWords();
@@ -223,6 +229,7 @@ class SofarEnergyManager extends IPSModule
                 $this->SetBuffer('Pending',json_encode(['grid'=>[$watts,$target],'hash'=>$plan['hash'],
                     'until'=>time()+60]));
                 $this->UpdateFormField('GridStartButton','enabled',true);
+                $this->UpdateFormField('GridStartButton','visible',true);
                 $msg.=' · Start innerhalb von 60 Sekunden bestätigen';
             } else $msg.=' · Nur Vorschau, manuelle Tests gesperrt';
             $this->UpdateFormField('GridInfo','caption',$msg);
@@ -301,6 +308,7 @@ class SofarEnergyManager extends IPSModule
             if ($Ident !== 'Poll') {
                 $this->SetBuffer('Pending','');
                 $this->UpdateFormField('GridStartButton','enabled',false);
+                $this->UpdateFormField('GridStartButton','visible',false);
                 $this->UpdateFormField('TariffConfirmButton','enabled',false);
                 $this->UpdateFormField('PccConfirmButton','enabled',false);
                 $this->UpdateFormField('SeasonConfirmButton','enabled',false);
@@ -372,12 +380,14 @@ class SofarEnergyManager extends IPSModule
             $msg = $e instanceof RuntimeException ? $e->getMessage() : 'Interner Fehler · '.get_class($e);
             $fault = $msg;
             if ($reading) {
+                $this->SetBuffer('OverviewState','');
                 $this->SetValue('Connection','Abfrage fehlgeschlagen · '.$msg);
                 $this->SetStatus(201);
             }
             if ($season) {
                 if ($device->attemptedWrite()) {
                     $this->SetBuffer('TariffLoaded','');
+                    $this->UpdateFormField('TariffEditor','visible',false);
                     $msg='Teiländerung möglich. Am Gerät prüfen. Kein automatischer Rücksprung. · '.$msg;
                 }
                 $this->UpdateFormField('SeasonConfirmButton','enabled',false);
@@ -393,6 +403,7 @@ class SofarEnergyManager extends IPSModule
             if ($tariff) {
                 if ($device->attemptedWrite() || in_array($Ident,['TariffRead','TariffSelect'],true)) {
                     $this->SetBuffer('TariffLoaded','');
+                    $this->UpdateFormField('TariffEditor','visible',false);
                 }
                 if ($device->attemptedWrite()) $msg='Am Gerät prüfen · keine Wiederholung · '.$msg;
                 $this->UpdateFormField('TariffConfirmButton','enabled',false);
@@ -421,6 +432,11 @@ class SofarEnergyManager extends IPSModule
                 $this->recordTrace($device,$Ident,$fault);
             } catch (Throwable $e) {
                 $this->LogMessage('Modbus-Diagnose konnte nicht gespeichert werden',KL_WARNING);
+            }
+            try {
+                $this->refreshOverview($Ident,$fault,$device->attemptedWrite());
+            } catch (Throwable $e) {
+                $this->LogMessage('Formularübersicht konnte nicht aktualisiert werden · '.$e->getMessage(),KL_WARNING);
             } finally {
                 IPS_SemaphoreLeave($lock);
             }

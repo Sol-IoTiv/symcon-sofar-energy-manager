@@ -23,6 +23,7 @@ trait SofarSeasonEditor
             $enabled=$this->ReadPropertyBoolean('ManualTests') && $this->ReadPropertyBoolean('SeasonWrite');
             if ($action==='SeasonPreview') {
                 $d=$device->readPcc();
+                $this->rememberSettings($d);
                 $plan=$device->seasonPlan($d,$input);
                 $this->seasonMessage($plan['label'].($enabled?' · 60 Sekunden gültig':' · Saisonwechsel gesperrt'));
                 if ($enabled) {
@@ -37,7 +38,9 @@ trait SofarSeasonEditor
             $d=$device->confirmSeason($input,$pending['hash'],$pending['until']);
             $message='Saisonwechsel bestätigt · '.SofarDevice::seasonState($d);
             $this->SetBuffer('TariffLoaded','');
+            $this->UpdateFormField('TariffEditor','visible',false);
         }
+        $this->rememberSettings($d);
         $this->SetValue('Mode',SofarDevice::MODES[$d['mode']]??'Unbekannt');
         $this->SetValue('DOD',$d['bat'][9]);
         $this->SetValue('EOD',$d['bat'][10]);

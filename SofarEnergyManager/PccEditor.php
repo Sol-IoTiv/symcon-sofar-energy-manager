@@ -11,6 +11,7 @@ trait SofarPccEditor
     private function displayPcc(array $words,?int $gridWatts,bool $form): void
     {
         $reading=SofarDevice::pccReading($words,$gridWatts);
+        $this->rememberOverview(['pcc'=>$words,'grid'=>$gridWatts,'meterTime'=>time()]);
         $this->SetValue('PccReading',date('H:i:s').' · '.$reading);
         if ($form) $this->UpdateFormField('PccCurrent','caption',$reading);
     }

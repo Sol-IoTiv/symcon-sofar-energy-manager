@@ -1,173 +1,226 @@
 {
     "elements": [
         {
-            "type": "ValidationTextBox",
-            "name": "Host",
-            "caption": "Modbus TCP · IPv4-Adresse"
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "Port",
-            "caption": "TCP-Port",
-            "minimum": 1,
-            "maximum": 65535
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "Unit",
-            "caption": "Modbus-Geräteadresse",
-            "minimum": 1,
-            "maximum": 247
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "Interval",
-            "caption": "Leseintervall in Sekunden (0 für manuell)",
-            "minimum": 0,
-            "maximum": 3600
-        },
-        {
-            "type": "CheckBox",
-            "name": "ManualTests",
-            "caption": "Manuelles Schreiben für Netzbezugsgrenze, Tarifverwaltung, Netzladung und Einzeltests zulassen"
-        },
-        {
             "type": "ExpansionPanel",
-            "caption": "Saison · Reserven und Schreibfreigabe",
+            "name": "SetupPanel",
+            "caption": "Einrichtung & Freigaben",
             "items": [
                 {
-                    "type": "Label",
-                    "caption": "Werte für die nächste Vorschau. „Übernehmen“ speichert nur in Symcon. Für den Wechsel ist zusätzlich die allgemeine manuelle Schreibfreigabe erforderlich."
+                    "type": "ExpansionPanel",
+                    "name": "LinkPanel",
+                    "caption": "Modbus TCP",
+                    "items": [
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "Host",
+                            "caption": "Modbus TCP · IPv4-Adresse"
+                        },
+                        {
+                            "type": "RowLayout",
+                            "items": [
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "Port",
+                                    "caption": "TCP-Port",
+                                    "minimum": 1,
+                                    "maximum": 65535
+                                },
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "Unit",
+                                    "caption": "Modbus-Geräteadresse",
+                                    "minimum": 1,
+                                    "maximum": 247
+                                }
+                            ]
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "Interval",
+                            "caption": "Leseintervall in Sekunden (0 für manuell)",
+                            "minimum": 0,
+                            "maximum": 3600
+                        }
+                    ]
                 },
                 {
-                    "type": "NumberSpinner",
-                    "name": "SummerReserve",
-                    "caption": "Sommer · verbleibender SOC im Netzbetrieb in %",
-                    "minimum": 10,
-                    "maximum": 99
+                    "type": "ExpansionPanel",
+                    "caption": "Messwerte aus Symcon",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "caption": "Optional. Ausgewählte Messwerte folgen den Aktualisierungen der Quellvariablen."
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourcePV",
+                            "caption": "PV gesamt (kW)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceGrid",
+                            "caption": "Netz (Bezug negativ) (kW)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceHouse",
+                            "caption": "Hausverbrauch direkt (kW)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceBattery",
+                            "caption": "Speicherleistung (kW)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceSOC",
+                            "caption": "Ladezustand (%)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceSOH",
+                            "caption": "Gesundheit (%)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceVoltage",
+                            "caption": "Batteriespannung (V)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceCurrent",
+                            "caption": "Batteriestrom (A)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceTemperature",
+                            "caption": "Speichertemperatur (°C)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceCycles",
+                            "caption": "Ladezyklen"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceState",
+                            "caption": "Wechselrichterstatus"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourcePVToday",
+                            "caption": "PV heute (kWh)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceHouseToday",
+                            "caption": "Verbrauch heute (kWh)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceImportToday",
+                            "caption": "Bezug heute (kWh)"
+                        },
+                        {
+                            "type": "SelectVariable",
+                            "name": "SourceExportToday",
+                            "caption": "Einspeisung heute (kWh)"
+                        }
+                    ]
                 },
                 {
-                    "type": "NumberSpinner",
-                    "name": "WinterReserve",
-                    "caption": "Winter · verbleibender SOC im Netzbetrieb in %",
-                    "minimum": 30,
-                    "maximum": 99
+                    "type": "ExpansionPanel",
+                    "name": "DefaultsPanel",
+                    "caption": "Saisonvorgaben",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "caption": "Übernehmen speichert die Reserven nur in Symcon. Der Wechsel erfolgt unter „Saison & Reserven“ nach Vorschau und Bestätigung."
+                        },
+                        {
+                            "type": "RowLayout",
+                            "items": [
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "SummerReserve",
+                                    "caption": "Sommer · Netzreserve in %",
+                                    "minimum": 10,
+                                    "maximum": 99
+                                },
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "WinterReserve",
+                                    "caption": "Winter · Netzreserve in %",
+                                    "minimum": 30,
+                                    "maximum": 99
+                                }
+                            ]
+                        }
+                    ]
                 },
                 {
-                    "type": "CheckBox",
-                    "name": "SeasonWrite",
-                    "caption": "Saisonwechsel mit Änderung der Batterie-Entladetiefe zulassen"
-                }
-            ]
-        },
-        {
-            "type": "ExpansionPanel",
-            "caption": "Vorhandene Symcon-Messwerte mitnutzen",
-            "items": [
-                {
-                    "type": "Label",
-                    "caption": "Optional. Ausgewählte Messwerte folgen den Aktualisierungen der Quellvariablen."
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourcePV",
-                    "caption": "PV gesamt (kW)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceGrid",
-                    "caption": "Netz (Bezug negativ) (kW)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceHouse",
-                    "caption": "Hausverbrauch direkt (kW)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceBattery",
-                    "caption": "Speicherleistung (kW)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceSOC",
-                    "caption": "Ladezustand (%)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceSOH",
-                    "caption": "Gesundheit (%)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceVoltage",
-                    "caption": "Batteriespannung (V)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceCurrent",
-                    "caption": "Batteriestrom (A)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceTemperature",
-                    "caption": "Speichertemperatur (°C)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceCycles",
-                    "caption": "Ladezyklen"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceState",
-                    "caption": "Wechselrichterstatus"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourcePVToday",
-                    "caption": "PV heute (kWh)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceHouseToday",
-                    "caption": "Verbrauch heute (kWh)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceImportToday",
-                    "caption": "Bezug heute (kWh)"
-                },
-                {
-                    "type": "SelectVariable",
-                    "name": "SourceExportToday",
-                    "caption": "Einspeisung heute (kWh)"
+                    "type": "ExpansionPanel",
+                    "name": "AccessPanel",
+                    "caption": "Schreibfreigaben",
+                    "items": [
+                        {
+                            "type": "CheckBox",
+                            "name": "ManualTests",
+                            "caption": "Manuelles Schreiben am Wechselrichter zulassen"
+                        },
+                        {
+                            "type": "CheckBox",
+                            "name": "SeasonWrite",
+                            "caption": "Saisonwechsel mit Änderung der Batterie-Entladetiefe zulassen"
+                        }
+                    ]
                 }
             ]
         }
     ],
     "actions": [
         {
+            "type": "Label",
+            "name": "Overview",
+            "caption": "Noch keine Abfrage"
+        },
+        {
+            "type": "Label",
+            "name": "BatteryInfo",
+            "caption": ""
+        },
+        {
+            "type": "ProgressBar",
+            "name": "BatteryBar",
+            "current": 0,
+            "maximum": 100,
+            "visible": false
+        },
+        {
+            "type": "Label",
+            "name": "GridReading",
+            "caption": ""
+        },
+        {
+            "type": "ProgressBar",
+            "name": "ImportBar",
+            "current": 0,
+            "maximum": 100,
+            "visible": false
+        },
+        {
             "type": "Button",
             "caption": "Jetzt auslesen",
             "onClick": "IPS_RequestAction($id, 'Read', 0);"
         },
         {
-            "type": "Label",
-            "name": "ReadInfo",
-            "caption": "Aktuelle Messwerte stehen unter der Instanz."
-        },
-        {
-            "type": "Label",
-            "caption": "Diagnose unter der Instanz · Registerabweichungen mit Vorher-, Soll- und Istwerten, Schreibprotokoll, letzter Fehler und letzte manuelle Abfrage. Bei unklarer Antwort vor einem neuen Versuch den Gerätestand prüfen."
-        },
-        {
             "type": "ExpansionPanel",
-            "caption": "Saisonwechsel · Sommer und Winter",
+            "caption": "Saison & Reserven",
             "items": [
                 {
                     "type": "Label",
-                    "caption": "Manuell bleibt der bisherige Betrieb erhalten. Es erfolgt kein automatischer Wechsel. Die Inselreserve bleibt unverändert."
+                    "name": "SeasonDefaults",
+                    "caption": ""
                 },
                 {
                     "type": "Button",
@@ -196,7 +249,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "Winter erfordert eine freigegebene Regel 0 mit passendem Ziel. Alle freigegebenen Regeln können kostenpflichtig laden. Sommer lädt bei PV-Überschuss ohne zeitliche Verzögerung."
+                    "caption": "Winter benötigt Regel 0 mit passendem Ziel. Alle freigegebenen Regeln können Netzstrom beziehen. Sommer nutzt PV-Überschuss sofort. Die Inselreserve bleibt gleich."
                 },
                 {
                     "type": "Button",
@@ -206,7 +259,7 @@
                 {
                     "type": "Label",
                     "name": "SeasonInfo",
-                    "caption": "Die Vorschau verwendet die in Symcon gespeicherten Reserven. Änderungen zuerst übernehmen."
+                    "caption": "Die Auswahl allein ändert den Betrieb nicht."
                 },
                 {
                     "type": "Button",
@@ -216,15 +269,16 @@
                     "confirm": "Die angezeigten Schritte einschließlich einer möglichen Änderung der Netz-Entladetiefe am Wechselrichter ausführen? Bei einem Abbruch können einzelne Schritte bereits wirksam sein. Danach den Gerätestand prüfen.",
                     "onClick": "IPS_RequestAction($id, 'SeasonConfirm', (int)$SeasonChoice);"
                 }
-            ]
+            ],
+            "name": "SeasonPanel"
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Netzbezugsbegrenzung · SOFAR PCC",
+            "caption": "Netzbezugsgrenze",
             "items": [
                 {
                     "type": "Label",
-                    "caption": "Diese Einstellung gilt am Netzanschluss. Sie ändert weder die Tarifladeleistung noch die Wallbox. Hausverbrauch hat Vorrang und kann die Grenze überschreiten."
+                    "caption": "Gilt für den Hausanschluss. Hausverbraucher können die Grenze überschreiten. Wallbox und Tarifladeleistung bleiben unverändert."
                 },
                 {
                     "type": "Button",
@@ -252,7 +306,7 @@
                 },
                 {
                     "type": "Label",
-                    "caption": "Zum Einschalten eine positive Grenze eintragen. Beim Ausschalten bleibt der bisherige Wattwert im Gerät gespeichert. Die Anzeige des Spielraums berücksichtigt den aktuellen Bezug einschließlich laufender Ladevorgänge."
+                    "caption": "Beim Ausschalten bleibt der Grenzwert gespeichert."
                 },
                 {
                     "type": "Button",
@@ -262,7 +316,7 @@
                 {
                     "type": "Label",
                     "name": "PccInfo",
-                    "caption": "Die Vorschau zeigt die Änderung vor dem Speichern. Das Zusammenspiel mit Tarifzeit muss am Gerät geprüft werden."
+                    "caption": "Vor dem Speichern die Änderung prüfen."
                 },
                 {
                     "type": "Button",
@@ -272,15 +326,16 @@
                     "confirm": "Die geprüfte Einstellung für den Netzbezug am Wechselrichter speichern? Das kann die Netzladung verändern. Die Einstellung ersetzt keinen Überlastschutz.",
                     "onClick": "IPS_RequestAction($id, 'PccConfirm', json_encode([(bool)$PccEnabled, (int)$PccWatts]));"
                 }
-            ]
+            ],
+            "name": "PccPanel"
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Tarifverwaltung · dauerhaft im Wechselrichter",
+            "caption": "Tarife",
             "items": [
                 {
                     "type": "Label",
-                    "caption": "1. Tarifplatz laden. Der Wechselrichter zeigt immer nur einen Platz. Laden ersetzt den Entwurf im Formular."
+                    "caption": "Laden ersetzt den Entwurf. Der Wechselrichter zeigt jeweils einen Platz."
                 },
                 {
                     "type": "Button",
@@ -330,153 +385,172 @@
                     "visible": false
                 },
                 {
-                    "type": "Label",
-                    "caption": "2. Laderegel bearbeiten. Gespeichert wird im Eigenverbrauch. Das Ladeziel gilt für die Netzladung. Die Entladegrenzen bleiben unverändert."
-                },
-                {
-                    "type": "Label",
-                    "caption": "Nach Erreichen des Ladeziels kann der Wechselrichter die Entladung bis zum Ende des Zeitfensters sperren. Bei ganztägiger Tarifzeit kann dadurch auch PV-Überschuss im Akku bleiben."
-                },
-                {
-                    "type": "CheckBox",
-                    "name": "TariffEnabled",
-                    "caption": "Regel in Tarifzeit freigeben",
-                    "value": false
-                },
-                {
-                    "type": "RowLayout",
+                    "type": "ColumnLayout",
                     "items": [
                         {
-                            "type": "ValidationTextBox",
-                            "name": "TariffFrom",
-                            "caption": "Beginn (HH:MM)",
-                            "value": "00:00"
+                            "type": "Label",
+                            "caption": "Zum Speichern muss Eigenverbrauch aktiv sein. Die Entladegrenzen bleiben gleich."
                         },
                         {
-                            "type": "ValidationTextBox",
-                            "name": "TariffTo",
-                            "caption": "Ende (HH:MM)",
-                            "value": "23:59"
+                            "type": "CheckBox",
+                            "name": "TariffEnabled",
+                            "caption": "Regel in Tarifzeit freigeben",
+                            "value": false
+                        },
+                        {
+                            "type": "RowLayout",
+                            "items": [
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "TariffSOC",
+                                    "caption": "Ziel-SOC in %",
+                                    "minimum": 30,
+                                    "maximum": 100,
+                                    "value": 80
+                                },
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "TariffWatts",
+                                    "caption": "Akku-Ladeleistung in W",
+                                    "minimum": 100,
+                                    "maximum": 5000,
+                                    "value": 1000
+                                }
+                            ]
+                        },
+                        {
+                            "type": "ExpansionPanel",
+                            "name": "SchedulePanel",
+                            "caption": "Zeitfenster, Datum & Wochentage",
+                            "items": [
+                                {
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "ValidationTextBox",
+                                            "name": "TariffFrom",
+                                            "caption": "Beginn (HH:MM)",
+                                            "value": "00:00"
+                                        },
+                                        {
+                                            "type": "ValidationTextBox",
+                                            "name": "TariffTo",
+                                            "caption": "Ende (HH:MM)",
+                                            "value": "23:59"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "ValidationTextBox",
+                                            "name": "TariffFirst",
+                                            "caption": "Gültig ab (TT.MM.)",
+                                            "value": "01.01."
+                                        },
+                                        {
+                                            "type": "ValidationTextBox",
+                                            "name": "TariffLast",
+                                            "caption": "Gültig bis (TT.MM.)",
+                                            "value": "31.12."
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffMon",
+                                            "caption": "Mo",
+                                            "value": true
+                                        },
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffTue",
+                                            "caption": "Di",
+                                            "value": true
+                                        },
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffWed",
+                                            "caption": "Mi",
+                                            "value": true
+                                        },
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffThu",
+                                            "caption": "Do",
+                                            "value": true
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffFri",
+                                            "caption": "Fr",
+                                            "value": true
+                                        },
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffSat",
+                                            "caption": "Sa",
+                                            "value": true
+                                        },
+                                        {
+                                            "type": "CheckBox",
+                                            "name": "TariffSun",
+                                            "caption": "So",
+                                            "value": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Label",
+                            "caption": "Nach Erreichen des Ladeziels kann der Wechselrichter die Entladung bis zum Ende des Zeitfensters sperren. Bei ganztägiger Tarifzeit kann dadurch auch PV-Überschuss im Akku bleiben."
+                        },
+                        {
+                            "type": "Label",
+                            "caption": "Tarifzeit gilt für alle freigegebenen Regeln. Bei Überschneidungen hat die niedrigste Nummer Vorrang."
+                        },
+                        {
+                            "type": "Select",
+                            "name": "TariffTask",
+                            "caption": "Aktion",
+                            "value": 0,
+                            "options": [
+                                {
+                                    "caption": "Regel speichern · Eigenverbrauch bleibt",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "Tarifzeit einschalten",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Zurück zu Eigenverbrauch",
+                                    "value": 2
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Vorschau · nur lesen",
+                            "onClick": "IPS_RequestAction($id, 'TariffPreview', json_encode([(string)$TariffSource, [(int)$TariffTask, (int)$TariffSlot, (bool)$TariffEnabled, (string)$TariffFrom, (string)$TariffTo, (int)$TariffSOC, (int)$TariffWatts, (string)$TariffFirst, (string)$TariffLast, (bool)$TariffMon, (bool)$TariffTue, (bool)$TariffWed, (bool)$TariffThu, (bool)$TariffFri, (bool)$TariffSat, (bool)$TariffSun]]));"
                         }
-                    ]
-                },
-                {
-                    "type": "RowLayout",
-                    "items": [
-                        {
-                            "type": "NumberSpinner",
-                            "name": "TariffSOC",
-                            "caption": "Ziel-SOC in %",
-                            "minimum": 30,
-                            "maximum": 100,
-                            "value": 80
-                        },
-                        {
-                            "type": "NumberSpinner",
-                            "name": "TariffWatts",
-                            "caption": "Akku-Ladeleistung in W",
-                            "minimum": 100,
-                            "maximum": 5000,
-                            "value": 1000
-                        }
-                    ]
-                },
-                {
-                    "type": "RowLayout",
-                    "items": [
-                        {
-                            "type": "ValidationTextBox",
-                            "name": "TariffFirst",
-                            "caption": "Gültig ab (TT.MM.)",
-                            "value": "01.01."
-                        },
-                        {
-                            "type": "ValidationTextBox",
-                            "name": "TariffLast",
-                            "caption": "Gültig bis (TT.MM.)",
-                            "value": "31.12."
-                        }
-                    ]
-                },
-                {
-                    "type": "RowLayout",
-                    "items": [
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffMon",
-                            "caption": "Mo",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffTue",
-                            "caption": "Di",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffWed",
-                            "caption": "Mi",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffThu",
-                            "caption": "Do",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffFri",
-                            "caption": "Fr",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffSat",
-                            "caption": "Sa",
-                            "value": true
-                        },
-                        {
-                            "type": "CheckBox",
-                            "name": "TariffSun",
-                            "caption": "So",
-                            "value": true
-                        }
-                    ]
+                    ],
+                    "name": "TariffEditor",
+                    "visible": false
                 },
                 {
                     "type": "Label",
-                    "caption": "3. Aktion wählen und prüfen. Tarifzeit gilt für alle freigegebenen Regeln. Bei Überschneidungen hat die niedrigste Nummer Vorrang."
-                },
-                {
-                    "type": "Select",
-                    "name": "TariffTask",
-                    "caption": "Aktion",
-                    "value": 0,
-                    "options": [
-                        {
-                            "caption": "Regel speichern · Eigenverbrauch bleibt",
-                            "value": 0
-                        },
-                        {
-                            "caption": "Tarifzeit einschalten",
-                            "value": 1
-                        },
-                        {
-                            "caption": "Zurück zu Eigenverbrauch",
-                            "value": 2
-                        }
-                    ]
-                },
-                {
-                    "type": "Button",
-                    "caption": "Vorschau · nur lesen",
-                    "onClick": "IPS_RequestAction($id, 'TariffPreview', json_encode([(string)$TariffSource, [(int)$TariffTask, (int)$TariffSlot, (bool)$TariffEnabled, (string)$TariffFrom, (string)$TariffTo, (int)$TariffSOC, (int)$TariffWatts, (string)$TariffFirst, (string)$TariffLast, (bool)$TariffMon, (bool)$TariffTue, (bool)$TariffWed, (bool)$TariffThu, (bool)$TariffFri, (bool)$TariffSat, (bool)$TariffSun]]));"
-                },
-                {
-                    "type": "Label",
-                    "caption": "Zuerst einen Platz laden. Die Eingaben sind bis dahin Beispiele.",
+                    "caption": "Zuerst einen Platz laden.",
                     "name": "TariffInfo"
                 },
                 {
@@ -487,131 +561,218 @@
                     "confirm": "Die angezeigte Aktion jetzt am Wechselrichter ausführen? Regeln werden dauerhaft gespeichert. Beim Einschalten der Tarifzeit können alle freigegebenen Regeln Netzbezug und Kosten auslösen.",
                     "onClick": "IPS_RequestAction($id, 'TariffConfirm', json_encode([(string)$TariffSource, [(int)$TariffTask, (int)$TariffSlot, (bool)$TariffEnabled, (string)$TariffFrom, (string)$TariffTo, (int)$TariffSOC, (int)$TariffWatts, (string)$TariffFirst, (string)$TariffLast, (bool)$TariffMon, (bool)$TariffTue, (bool)$TariffWed, (bool)$TariffThu, (bool)$TariffFri, (bool)$TariffSat, (bool)$TariffSun]]));"
                 }
-            ]
+            ],
+            "name": "TariffPanel"
         },
         {
-            "type": "Label",
-            "caption": "Einmalige Netzladung"
-        },
-        {
-            "type": "Label",
-            "caption": "Die Leistung gilt für den Akku. Hausverbrauch und PV-Ertrag beeinflussen den Netzbezug. Bei Ziel, Stopp oder Zeitende stellt Symcon Eigenverbrauch und Tarifregel 0 wieder her."
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "GridWatts",
-            "caption": "Akku-Ladeleistung in W",
-            "minimum": 100,
-            "maximum": 5000,
-            "value": 1000
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "GridTarget",
-            "caption": "Laden bis SOC in %",
-            "minimum": 30,
-            "maximum": 100,
-            "value": 80
-        },
-        {
-            "type": "Button",
-            "caption": "Netzladung prüfen · nur lesen",
-            "onClick": "IPS_RequestAction($id, 'GridPreview', json_encode([(int)$GridWatts, (int)$GridTarget]));"
-        },
-        {
-            "type": "Label",
-            "name": "GridInfo",
-            "caption": "Vor dem Start alle anderen Tarifregeln am Gerät ausschalten. Bei Ausfall von Symcon die Betriebsart und Regel 0 prüfen."
-        },
-        {
-            "type": "Button",
-            "name": "GridStartButton",
-            "enabled": false,
-            "caption": "Netzladung starten",
-            "confirm": "Hast du am Wechselrichter geprüft, dass alle anderen Tarifregeln aus sind, und möchtest du die angezeigte Netzladung jetzt kostenpflichtig starten?",
-            "onClick": "IPS_RequestAction($id, 'GridStart', json_encode([(int)$GridWatts, (int)$GridTarget, true]));"
-        },
-        {
-            "type": "Button",
-            "caption": "Netzladung stoppen und zurückstellen",
-            "confirm": "Diesen Auftrag beenden, zum Eigenverbrauch wechseln und die gesicherte Regel zurückstellen?",
-            "onClick": "IPS_RequestAction($id, 'GridStop', 0);"
-        },
-        {
-            "type": "Label",
-            "caption": "Einzeltest · Bei einem Moduswechsel können weitere gespeicherte Regeln wirksam werden."
-        },
-        {
-            "type": "Select",
-            "caption": "Test",
-            "name": "Operation",
-            "value": 0,
-            "options": [
+            "type": "ExpansionPanel",
+            "name": "ChargePanel",
+            "caption": "Einmalige Netzladung",
+            "items": [
                 {
-                    "caption": "Bitte wählen",
-                    "value": 0
+                    "type": "Label",
+                    "name": "ChargeState",
+                    "caption": ""
                 },
                 {
-                    "caption": "Betriebsart wechseln",
-                    "value": 1
+                    "type": "ColumnLayout",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "caption": "Die Leistung gilt für den Akku. Hausverbrauch und PV-Ertrag beeinflussen den Netzbezug. Bei Ziel, Stopp oder Zeitende stellt Symcon Eigenverbrauch und Tarifregel 0 wieder her."
+                        },
+                        {
+                            "type": "RowLayout",
+                            "items": [
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "GridWatts",
+                                    "caption": "Akku-Ladeleistung in W",
+                                    "minimum": 100,
+                                    "maximum": 5000,
+                                    "value": 1000
+                                },
+                                {
+                                    "type": "NumberSpinner",
+                                    "name": "GridTarget",
+                                    "caption": "Laden bis SOC in %",
+                                    "minimum": 30,
+                                    "maximum": 100,
+                                    "value": 80
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Netzladung prüfen · nur lesen",
+                            "onClick": "IPS_RequestAction($id, 'GridPreview', json_encode([(int)$GridWatts, (int)$GridTarget]));"
+                        }
+                    ],
+                    "name": "ChargeInputs",
+                    "visible": false
                 },
                 {
-                    "caption": "Ladeziel der Tarifregel 0 ändern",
-                    "value": 2
+                    "type": "Label",
+                    "name": "GridInfo",
+                    "caption": ""
+                },
+                {
+                    "type": "Button",
+                    "name": "GridStartButton",
+                    "enabled": false,
+                    "caption": "Netzladung starten",
+                    "confirm": "Hast du am Wechselrichter geprüft, dass alle anderen Tarifregeln aus sind, und möchtest du die angezeigte Netzladung jetzt kostenpflichtig starten?",
+                    "onClick": "IPS_RequestAction($id, 'GridStart', json_encode([(int)$GridWatts, (int)$GridTarget, true]));",
+                    "visible": false
+                },
+                {
+                    "type": "Button",
+                    "caption": "Netzladung stoppen und zurückstellen",
+                    "confirm": "Diesen Auftrag beenden, zum Eigenverbrauch wechseln und die gesicherte Regel zurückstellen?",
+                    "onClick": "IPS_RequestAction($id, 'GridStop', 0);",
+                    "name": "GridStopButton",
+                    "visible": false
                 }
             ]
         },
         {
-            "type": "Select",
-            "caption": "Gewünschte Betriebsart",
-            "name": "DesiredMode",
-            "value": 0,
-            "options": [
+            "type": "ExpansionPanel",
+            "name": "DiagnosticsPanel",
+            "caption": "Diagnose & Einzeltests",
+            "items": [
                 {
-                    "caption": "Eigenverbrauch",
-                    "value": 0
+                    "type": "Label",
+                    "name": "ConnectionInfo",
+                    "caption": ""
                 },
                 {
-                    "caption": "Tarifzeit",
-                    "value": 1
+                    "type": "Label",
+                    "name": "SourceInfo",
+                    "caption": ""
                 },
                 {
-                    "caption": "Zeitplan",
-                    "value": 2
+                    "type": "Label",
+                    "name": "ReadInfo",
+                    "caption": "Aktuelle Messwerte stehen unter der Instanz."
                 },
                 {
-                    "caption": "Spitzenkappung",
-                    "value": 4
+                    "type": "ExpansionPanel",
+                    "name": "FaultPanel",
+                    "caption": "Letzter Fehler und Registerabweichungen",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "name": "DiagLastFault",
+                            "caption": ""
+                        },
+                        {
+                            "type": "Label",
+                            "name": "DiagRegisterDiff",
+                            "caption": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "ExpansionPanel",
+                    "name": "TracePanel",
+                    "caption": "Schreibprotokoll und letzte manuelle Abfrage",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "name": "DiagWriteTrace",
+                            "caption": ""
+                        },
+                        {
+                            "type": "Label",
+                            "name": "DiagReadTrace",
+                            "caption": ""
+                        }
+                    ]
+                },
+                {
+                    "type": "ExpansionPanel",
+                    "name": "TestPanel",
+                    "caption": "Manueller Einzeltest",
+                    "items": [
+                        {
+                            "type": "Label",
+                            "caption": "Beim Wechsel der Betriebsart können weitere gespeicherte Regeln wirksam werden."
+                        },
+                        {
+                            "type": "Select",
+                            "caption": "Test",
+                            "name": "Operation",
+                            "value": 0,
+                            "options": [
+                                {
+                                    "caption": "Bitte wählen",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "Betriebsart wechseln",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Ladeziel der Tarifregel 0 ändern",
+                                    "value": 2
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Select",
+                            "caption": "Gewünschte Betriebsart",
+                            "name": "DesiredMode",
+                            "value": 0,
+                            "options": [
+                                {
+                                    "caption": "Eigenverbrauch",
+                                    "value": 0
+                                },
+                                {
+                                    "caption": "Tarifzeit",
+                                    "value": 1
+                                },
+                                {
+                                    "caption": "Zeitplan",
+                                    "value": 2
+                                },
+                                {
+                                    "caption": "Spitzenkappung",
+                                    "value": 4
+                                }
+                            ]
+                        },
+                        {
+                            "type": "NumberSpinner",
+                            "name": "DesiredSOC",
+                            "caption": "Tarifziel in % (kein Mindest-SOC)",
+                            "minimum": 30,
+                            "maximum": 100,
+                            "value": 100
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "1 · Vorschau ohne Schreiben",
+                            "onClick": "IPS_RequestAction($id, 'Preview', json_encode([(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC]));"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "PreviewInfo",
+                            "caption": "Vor jedem Test den angezeigten Istwert, das Ziel und die Wirkung prüfen."
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "ConfirmCode",
+                            "caption": "Code aus der Vorschau · 60 Sekunden gültig"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "2 · Einmal an Wechselrichter senden",
+                            "onClick": "IPS_RequestAction($id, 'Confirm', json_encode([[(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC],(string)$ConfirmCode]));"
+                        }
+                    ]
                 }
             ]
-        },
-        {
-            "type": "NumberSpinner",
-            "name": "DesiredSOC",
-            "caption": "Tarifziel in % (kein Mindest-SOC)",
-            "minimum": 30,
-            "maximum": 100,
-            "value": 100
-        },
-        {
-            "type": "Button",
-            "caption": "1 · Vorschau ohne Schreiben",
-            "onClick": "IPS_RequestAction($id, 'Preview', json_encode([(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC]));"
-        },
-        {
-            "type": "Label",
-            "name": "PreviewInfo",
-            "caption": "Vor jedem Test den angezeigten Istwert, das Ziel und die Wirkung prüfen."
-        },
-        {
-            "type": "ValidationTextBox",
-            "name": "ConfirmCode",
-            "caption": "Code aus der Vorschau · 60 Sekunden gültig"
-        },
-        {
-            "type": "Button",
-            "caption": "2 · Einmal an Wechselrichter senden",
-            "onClick": "IPS_RequestAction($id, 'Confirm', json_encode([[(int)$Operation,(int)$DesiredMode,(int)$DesiredSOC],(string)$ConfirmCode]));"
         }
     ],
     "status": [
