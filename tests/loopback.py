@@ -21,9 +21,8 @@ $job=[];
 $save=function($value)use(&$job){$job=$value;};
 try {
     $old=$d->snapshot();
-    $days=date('md')==='1231' ? 0 : 1;
-    $plan=$d->gridPlan($old,$days);
-    $d->startGrid($days,$plan['hash'],time()+60,$save);
+    $plan=$d->gridPlan($old,1000,80);
+    $d->startGrid(1000,80,$plan['hash'],time()+60,$save);
     if ($case==='cycle' || str_starts_with($case,'delay_') || str_starts_with($case,'recover_') || $case==='restore_stuck') {
         if ($job['phase']!=='running') throw new Exception('Start failed');
         $result=$d->watchGrid($job,false,$save);
@@ -159,7 +158,7 @@ def run(item):
         sim.pending, sim.probes, sim.silent = None, {0: [], 1: []}, set()
         sim.pending_rule, sim.rule_probes = None, {0: [], 1: []}
         sim.reg = {0x44: 0x124, 0x104D: 20, 0x104E: 90, 0x404: 2,
-                   0x644: 2000, 0x608: 9, 0x668: 9}
+                   0x644: 2000, 0x604: 3000, 0x104B: 3500, 0x608: 9, 0x668: 9}
         ident = b'SP2DEMO0000000  V0010V1212020V1212020V121202'
         sim.reg.update(enumerate(struct.unpack('>22H', ident), 0x445))
         rtc = datetime.datetime.now(datetime.timezone.utc).strftime('%y %m %d %H %M %S')

@@ -22,42 +22,48 @@ trait SofarGridCharge
         return max($mean,$soc);
     }
 
-    private function readyForCharge(): int
+    private function readyForCharge(int $watts, int $target, int $currentLimit): int
     {
         $this->check(in_array($this->read(0x0404,1)[0],[0,2],true),'Kein Warte- oder Netzbetrieb');
         $soc = $this->batterySOC();
-        $this->check($soc<80,'Ladeziel bereits erreicht');
-        $limit = $this->read(0x0644,1)[0];
-        $this->check($limit>0 && $limit<65535,'Keine plausible Ladefreigabe vom BMS');
+        $this->check($soc<$target,'Ladeziel bereits erreicht');
+        // Keep the existing SP2 plausibility check. Do not infer watts or BMS permission from it.
+        $raw = $this->read(0x0644,1)[0];
+        $this->check($raw>0 && $raw<65535,'Batteriewert 0x0644 prüfen');
+        $voltage = $this->read(0x0604,1)[0];
+        $this->check($voltage>0 && $voltage<65535 && $currentLimit>0 && $currentLimit<65535,
+            'Batteriespannung oder Ladestromgrenze prüfen');
+        // 0x0604 in 0.1 V and configured 0x104B in 0.01 A, not the live BMS limit.
+        $this->check($watts*1000 <= $voltage*$currentLimit,'Leistung über der konfigurierten Ladestromgrenze');
         return $soc;
     }
 
-    public function gridPlan(array $d, int $days): array
+    public function gridPlan(array $d, int $watts, int $target): array
     {
         $t = $d['tou'];
-        $this->check(in_array($days,[0,1],true),'Endtag ungültig');
+        $this->check($watts>=100 && $watts<=5000,'Akku-Ladeleistung zwischen 100 und 5.000 W wählen');
+        $this->check($target>=30 && $target<=100,'Ladeziel zwischen 30 und 100 % wählen');
         $this->check($d['mode']===0 && $t[0]===0 && $t[1]===0 && $d['bat'][0]===0
             && $d['bat'][15]===0 && $d['timing'][14]===0 && array_slice($t,10)===[0,0,0,0,0,0],
             'Eigenverbrauch und deaktivierte Tarifregel 0 ohne Sonderfunktionen erforderlich');
-        $this->check($t[4]>=30 && $t[4]<=100 && $this->watts($t,5)===1000
+        $this->check($t[4]>=30 && $t[4]<=100 && $this->watts($t,5)>0 && $this->watts($t,5)<=5000
             && $this->clock($t[2])!==$this->clock($t[3]) && $t[9]>=1 && $t[9]<=127,
-            'Vorhandene Tarifregel prüfen. Für diesen Stand muss 1.000 W hinterlegt sein.');
+            'Vorhandene Tarifregel prüfen. Erwartet werden 1 bis 5.000 W.');
         foreach ([$t[7],$t[8]] as $md) {
             $this->check(checkdate($md>>8,$md&255,2000),'Ungültiges Tarifdatum');
         }
         $this->check($d['bat'][9]===20 && $d['bat'][10]===90,'Entladegrenzen prüfen. Erwartet DOD 20 / EOD 90.');
         $rtc = $this->controllerTime();
-        $soc = $this->readyForCharge();
-        $end = $rtc->modify("+$days day")->setTime(23,59);
-        $this->check($end->getTimestamp()>time()+300 && $rtc->format('Y')===$end->format('Y'),
-            'Anderen Endtag wählen. Kein Start über den Jahreswechsel oder kurz vor Zeitende.');
+        $soc = $this->readyForCharge($watts,$target,$d['bat'][7]);
+        $end = ($rtc->format('md')==='1231' ? $rtc : $rtc->modify('+1 day'))->setTime(23,59);
+        $this->check($end->getTimestamp()>time()+300,'Kein Start kurz vor dem Jahreswechsel.');
         $dateWord = static fn($dt) => ((int)$dt->format('n')<<8) | (int)$dt->format('j');
         $week = 1<<((int)$rtc->format('N')-1) | 1<<((int)$end->format('N')-1);
         // Date and weekday limit the device rule itself, even without the Symcon timer.
-        $rule = [0,1,0,(23<<8)|59,80,0,1000,$dateWord($rtc),$dateWord($end),$week,0,0,0,0,0,0];
+        $rule = [0,1,0,(23<<8)|59,$target,$watts>>16,$watts&65535,$dateWord($rtc),$dateWord($end),$week,0,0,0,0,0,0];
         $job = ['device'=>$d['device'],'old'=>$t,'rule'=>$rule,'end'=>$end->getTimestamp(),'phase'=>'arming'];
         return ['job'=>$job,'hash'=>hash('sha256',serialize([$job,$d])),
-            'label'=>'SOC '.$soc.' % → 80 % · 1.000 W · bis '.$end->format('d.m.Y H:i').
+            'label'=>'SOC '.$soc.' % → '.$target.' % · '.$watts.' W · bis '.$end->format('d.m.Y H:i').
                 ' · Regel 0 vorübergehend aktiv, Eigenverbrauch → Tarifzeit → Eigenverbrauch'];
     }
 
@@ -69,10 +75,10 @@ trait SofarGridCharge
         $this->writeChecked(0x1120,$words,$rule,$before);
     }
 
-    public function startGrid(int $days, string $hash, int $until, callable $save): string
+    public function startGrid(int $watts, int $target, string $hash, int $until, callable $save): string
     {
         $d=$this->snapshot();
-        $plan=$this->gridPlan($d,$days);
+        $plan=$this->gridPlan($d,$watts,$target);
         $this->check(hash_equals($plan['hash'],$hash) && time()<=$until && $until<=time()+60,
             'Vorschau abgelaufen oder Geräteeinstellungen geändert');
         $job=$plan['job'];
@@ -83,7 +89,7 @@ trait SofarGridCharge
         $before=$d;
         $d['tou']=$job['rule'];
         $this->requireSnapshot($before,$d,$this->snapshot(),'Regel oder Modus abweichend');
-        $this->readyForCharge();
+        $this->readyForCharge($watts,$target,$d['bat'][7]);
         $this->check(time()<=$until,'Bestätigung abgelaufen');
         $this->stage('Tarifzeit einschalten');
         $this->writeChecked(0x1110,[1],[1],$d);
@@ -110,9 +116,11 @@ trait SofarGridCharge
             if (time()>=$job['end']) $why='Zeitende';
             else {
                 $soc=$this->batterySOC();
-                if ($soc>=80) $why='Ladeziel erreicht';
+                $target=$job['rule'][4];
+                if ($soc>=$target) $why='Ladeziel erreicht';
                 elseif (!in_array($this->read(0x0404,1)[0],[0,1,2],true)) $why='Betriebszustand geändert';
-                else return 'Tarifzeit aktiv · SOC '.$soc.' / 80 % · Ende '.date('d.m. H:i',$job['end']);
+                else return 'Tarifzeit aktiv · SOC '.$soc.' / '.$target.' % · Soll '.
+                    $this->watts($job['rule'],5).' W · Ende '.date('d.m. H:i',$job['end']);
             }
         } elseif ($phase==='running') $why='Eigenverbrauch erkannt';
         elseif ($phase!=='arming') $why='Rückstellung';

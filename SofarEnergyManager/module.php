@@ -185,30 +185,32 @@ class SofarEnergyManager extends IPSModule
     private function gridAction(SofarDevice $device, string $action, $value, $pending, array $job): void
     {
         $save = function(array $data) { $this->saveCharge($data); };
+        if ($action==='GridPreview' || $action==='GridStart') {
+            $args = json_decode((string)$value);
+            $device->check(!$job,'Ladeauftrag bereits aktiv');
+            $device->check(is_array($args) && count($args)===($action==='GridStart' ? 3 : 2)
+                && is_int($args[0]) && is_int($args[1]),'Ladeleistung und Ladeziel als ganze Zahlen eingeben');
+            [$watts,$target]=$args;
+        }
         if ($action==='GridPreview') {
-            $device->check(!$job && in_array($value,[0,1,'0','1'],true),'Laufenden Auftrag oder Endtag prüfen');
-            $plan = $device->gridPlan($device->snapshot(),(int)$value);
+            $plan = $device->gridPlan($device->snapshot(),$watts,$target);
             $msg = $plan['label'];
-            $this->UpdateFormField('GridOtherRulesOff','value',false);
             $this->SetValue('GridStatus','Nur Vorschau · '.$msg.' · kein Start');
             if ($this->ReadPropertyBoolean('ManualTests')) {
-                $code = (string)random_int(100000,999999);
-                $this->SetBuffer('Pending',json_encode(['grid'=>(int)$value,'hash'=>$plan['hash'],
-                    'until'=>time()+60,'code'=>$code]));
-                $msg.=' · Startcode '.$code.' · 60 Sekunden';
-            } else $msg.=' · Nur Vorschau';
-            $this->UpdateFormField('GridCode','value','');
+                $this->SetBuffer('Pending',json_encode(['grid'=>[$watts,$target],'hash'=>$plan['hash'],
+                    'until'=>time()+60]));
+                $this->UpdateFormField('GridStartButton','enabled',true);
+                $msg.=' · Start innerhalb von 60 Sekunden bestätigen';
+            } else $msg.=' · Nur Vorschau, manuelle Tests gesperrt';
             $this->UpdateFormField('GridInfo','caption',$msg);
             return;
         }
         if ($action==='GridStart') {
-            $args = json_decode((string)$value,true);
-            $device->check(!$job && $this->ReadPropertyBoolean('ManualTests'),'Start gesperrt oder Auftrag aktiv');
-            $device->check(is_array($pending) && isset($pending['grid']) && $pending['until']>=time()
-                && ($args[0]??null)===$pending['grid'] && is_string($args[1]??null)
-                && hash_equals($pending['code'],$args[1]),'Vorschau, Endtag oder Startcode ungültig');
-            $device->check(($args[2]??false)===true,'Zuerst weitere Tarifregeln prüfen');
-            $msg = $device->startGrid($pending['grid'],$pending['hash'],$pending['until'],$save);
+            $device->check($this->ReadPropertyBoolean('ManualTests'),'Start gesperrt');
+            $device->check(($pending['grid']??null)===[$watts,$target] && ($pending['until']??0)>=time(),
+                'Vorschau fehlt, abgelaufen oder Eingaben geändert. Bitte erneut prüfen.');
+            $device->check($args[2]===true,'Zuerst weitere Tarifregeln prüfen');
+            $msg = $device->startGrid($watts,$target,$pending['hash'],$pending['until'],$save);
         } else {
             $device->check($job && in_array($action,['Poll','GridStop'],true),'Kein aktiver Ladeauftrag');
             $msg = $device->watchGrid($job,$action==='GridStop',$save);
@@ -216,7 +218,6 @@ class SofarEnergyManager extends IPSModule
         $this->SetValue('GridStatus',date('d.m. H:i:s').' · '.$msg);
         if ($action!=='Poll' || $this->ReadAttributeString('ChargeJob')==='') {
             $this->LogMessage($msg,KL_MESSAGE);
-            $this->UpdateFormField('GridCode','value','');
             $this->UpdateFormField('GridInfo','caption',$msg);
         }
     }
@@ -266,7 +267,10 @@ class SofarEnergyManager extends IPSModule
             $grid = $grid || ($job && $Ident==='Poll');
             $device->check(!$job || in_array($Ident,['Read','Poll','GridStop'],true),'Zuerst Netzladung beenden');
             $pending = json_decode($this->GetBuffer('Pending'),true);
-            if ($Ident !== 'Poll') $this->SetBuffer('Pending','');
+            if ($Ident !== 'Poll') {
+                $this->SetBuffer('Pending','');
+                $this->UpdateFormField('GridStartButton','enabled',false);
+            }
             if ($Ident === 'Confirm') {
                 $device->check($this->ReadPropertyBoolean('ManualTests'),'Schreibtests sind gesperrt');
                 $args = json_decode((string)$Value,true);

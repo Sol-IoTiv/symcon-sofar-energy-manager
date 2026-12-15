@@ -134,32 +134,32 @@
         },
         {
             "type": "Label",
-            "caption": "Einmalige Netzladung · 80 % Ziel · 1.000 W"
+            "caption": "Einmalige Netzladung"
         },
         {
             "type": "Label",
-            "caption": "Tarifregel 0 wird bei Ziel, Stopp oder Zeitende zurückgestellt. Direkt- und Blockabfrage müssen übereinstimmen. Prüfdauer je Schritt bis zu 30 Sekunden. Startcode gleich verwenden und nur einmal starten."
+            "caption": "Die Leistung gilt für den Akku. Hausverbrauch und PV-Ertrag beeinflussen den Netzbezug. Bei Ziel, Stopp oder Zeitende stellt Symcon Eigenverbrauch und Tarifregel 0 wieder her."
         },
         {
-            "type": "Select",
-            "name": "GridDays",
-            "caption": "Spätestes Ende nach Geräteuhr",
-            "value": 0,
-            "options": [
-                {
-                    "caption": "Heute um 23:59 Uhr",
-                    "value": 0
-                },
-                {
-                    "caption": "Morgen um 23:59 Uhr",
-                    "value": 1
-                }
-            ]
+            "type": "NumberSpinner",
+            "name": "GridWatts",
+            "caption": "Akku-Ladeleistung in W",
+            "minimum": 100,
+            "maximum": 5000,
+            "value": 1000
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "GridTarget",
+            "caption": "Laden bis SOC in %",
+            "minimum": 30,
+            "maximum": 100,
+            "value": 80
         },
         {
             "type": "Button",
             "caption": "Netzladung prüfen · nur lesen",
-            "onClick": "IPS_RequestAction($id, 'GridPreview', (int)$GridDays);"
+            "onClick": "IPS_RequestAction($id, 'GridPreview', json_encode([(int)$GridWatts, (int)$GridTarget]));"
         },
         {
             "type": "Label",
@@ -167,21 +167,12 @@
             "caption": "Vor dem Start alle anderen Tarifregeln am Gerät ausschalten. Bei Ausfall von Symcon die Betriebsart und Regel 0 prüfen."
         },
         {
-            "type": "CheckBox",
-            "name": "GridOtherRulesOff",
-            "caption": "Ich habe am Gerät geprüft, dass alle anderen Tarifregeln aus sind.",
-            "value": false
-        },
-        {
-            "type": "ValidationTextBox",
-            "name": "GridCode",
-            "caption": "Startcode der Netzladung"
-        },
-        {
             "type": "Button",
+            "name": "GridStartButton",
+            "enabled": false,
             "caption": "Netzladung starten",
-            "confirm": "Netzladung mit 1.000 W und Ziel 80 % starten? Hierdurch entstehen Stromkosten. Symcon stellt anschließend die ursprüngliche Regel wieder her.",
-            "onClick": "IPS_RequestAction($id, 'GridStart', json_encode([(int)$GridDays, (string)$GridCode, (bool)$GridOtherRulesOff]));"
+            "confirm": "Hast du am Wechselrichter geprüft, dass alle anderen Tarifregeln aus sind, und möchtest du die angezeigte Netzladung jetzt kostenpflichtig starten?",
+            "onClick": "IPS_RequestAction($id, 'GridStart', json_encode([(int)$GridWatts, (int)$GridTarget, true]));"
         },
         {
             "type": "Button",

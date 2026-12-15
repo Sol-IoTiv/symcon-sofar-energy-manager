@@ -8,17 +8,17 @@ function fakeDevice(): SofarDevice {
     return $dev;
 }
 function traceCase(callable $change, array $needles, int $writes=1, bool $success=false): array {
-    global $initial,$days;
+    global $initial;
     seed(0x1110,[0]);
     seed(0x1120,$initial['tou']);
     Fixture::$writes=[];
     Fixture::$modify=null;
     $dev=fakeDevice();
-    $plan=$dev->gridPlan($dev->snapshot(),$days);
+    $plan=$dev->gridPlan($dev->snapshot(),1000,80);
     Fixture::$modify=$change;
     $error='';
     try {
-        $dev->startGrid($days,$plan['hash'],time()+60,static function($job){});
+        $dev->startGrid(1000,80,$plan['hash'],time()+60,static function($job){});
     } catch (RuntimeException $e) {
         $error=$e->getMessage();
     } finally {

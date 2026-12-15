@@ -11,13 +11,18 @@ Modbus-TCP-Modul für SOFAR HYD. Der erste Teststand unterstützt die Kennung SP
 
 Vorhandene Messwerte kommen über Symcon-Variablenaktualisierungen (`VM_UPDATE`). Das Modul fragt diese Messwerte kein zweites Mal beim Wechselrichter ab. Ohne Zuordnung liest es den jeweiligen Registerblock direkt. Standardmäßig aktualisiert ein Timer alle 60 Sekunden Geräteinformationen, Speicherparameter, Betriebsart, die aktuell ausgewählte Zeit- und Tarifregel sowie die Grenzwerte für Spitzenkappung. Das kleinste automatische Intervall beträgt 10 Sekunden. Bei 0 bleiben außerhalb einer laufenden Netzladung nur manuelle Abfragen und die Symcon-Aktualisierungen aktiv.
 
-## Einmalige Netzladung ab 0.2.0
+## Einmalige Netzladung mit zwei Eingaben ab 0.2.7
 
-Die einmalige Netzladung ist ein separater Auftrag für **80 % Ziel-SOC bei 1.000 W**. Die Entladegrenzen werden nie beschrieben. Ein hoher Mindest-SOC allein füllt keinen leeren Speicher. Während der Ladung kann auch PV-Leistung beitragen. Die tatsächliche Leistung hängt unter anderem von BMS und Betriebszustand ab.
+| Eingabe | Vorgabe | Bereich im Modul |
+|---|---:|---:|
+| Akku-Ladeleistung | 1.000 W | 100 bis 5.000 W |
+| Laden bis SOC | 80 % | 30 bis 100 % |
 
-1. Eigenverbrauch und eine deaktivierte Tarifregel 0 mit 1.000 W sind erforderlich. Diese Version setzt DOD 20 % und EOD 90 % voraus. Sie bricht bei unplausibler Geräteuhr, unpassenden Werten oder einem bereits erreichten Ziel ab.
-2. **Heute** oder **morgen um 23:59 Uhr** als spätestes Ende wählen. Bei morgigem Ende enthält die Regel beide Kalendertage, jeweils 00:00–23:59 Uhr. Sie wird erst durch den bestätigten Start wirksam. Kein Auftrag über den Jahreswechsel.
-3. **Netzladung prüfen · nur lesen** zeigt die geplante Änderung und bei erlaubten manuellen Tests einen 60 Sekunden gültigen Startcode. Nur Regel 0 wird ausgelesen. Vor dem Start am Wechselrichter prüfen, dass alle übrigen Tarifregeln aus sind. Die Prüfung im Formular bestätigen, den Code eintippen und „Netzladung starten“ bestätigen. Es entstehen Stromkosten.
+Die Leistung ist ein Sollwert für den Akku. Hausverbrauch, PV-Ertrag und Verluste beeinflussen den tatsächlichen Netzbezug. Die Modulgrenze von 5.000 W ist keine Angabe zur Nennleistung der Anlage. Innerhalb der zulässigen Leistungsgrenzen von Wechselrichter und Speicher bleiben. Die Prüfung anhand von Batteriespannung und konfigurierter Ladestromgrenze kann die aktuelle Freigabe des Batteriemanagements nicht vorhersagen. Die Entladegrenzen bleiben unverändert.
+
+1. Eigenverbrauch, eine deaktivierte Tarifregel 0 mit 1 bis 5.000 W sowie DOD 20 % und EOD 90 % sind erforderlich. Am Wechselrichter prüfen, dass alle übrigen Tarifregeln aus sind. Das Modul liest nur Regel 0. Für den Start müssen manuelle Tests erlaubt sein.
+2. Beide Werte eingeben und **Netzladung prüfen · nur lesen** wählen. Die Vorschau zeigt SOC, Ziel, Leistung und spätestes Ende nach Geräteuhr. Die Regel gilt heute und morgen jeweils von 00:00 bis 23:59 Uhr, am 31. Dezember nur noch am selben Tag. Bei unplausibler Geräteuhr oder bereits erreichtem Ziel bricht die Prüfung ab.
+3. Innerhalb von 60 Sekunden **Netzladung starten** einmal betätigen und die Rückfrage bestätigen. Es entstehen Stromkosten. Bei geänderten Eingaben, geänderten Geräteeinstellungen oder abgelaufener Vorschau erneut prüfen. Ein Code ist nur für die separaten Einzeltests nötig.
 4. Das Modul sichert den kompletten ursprünglichen Regelblock in einem Symcon-Attribut. Nach erfolgreicher Rücklesung der befristeten Regel 0 schaltet es auf Tarifzeit. Anschließend die tatsächliche Ladeleistung und den SOC kontrollieren. Der Status allein weist keinen Energiefluss nach.
 5. Die Überwachung liest spätestens alle 60 Sekunden auch bei sonst deaktiviertem Timer. Bei Ziel, Zeitende, einem erkannten Sonderbetriebszustand oder manuellem Stopp stellt sie zuerst Eigenverbrauch, anschließend die ursprüngliche Regel wieder her. Laufende Aufträge blockieren die Einzeltests. Das Deaktivieren manueller Tests beendet einen laufenden Auftrag nicht. Dafür „Netzladung stoppen und zurückstellen“ verwenden.
 
@@ -51,7 +56,7 @@ Das Modul prüft nach dem Schreiben von Tarifregel 0 den ganzen Block `0x1120–
 - Solange einzelne Register noch den vorherigen Wert zeigen oder das Übernahmeflag 1 ist, wartet das Modul. Fremde Werte, ein Fehlerstatus oder eine fehlgeschlagene Leseabfrage brechen den Schritt ab. Kein automatischer zweiter Schreibversuch.
 - Vor der Freigabe müssen Gerätekennung und übrige Konfiguration stimmen. Vor dem Wechsel auf Tarifzeit prüft das Modul erneut die Batterie, den Betriebszustand und die Gültigkeit der ursprünglichen Startbestätigung. Bei unbestätigter Regel wird kein Moduswechsel angefordert.
 
-Tarifregel und Modus haben eigene Prüffristen. Die Bedienung kann daher insgesamt etwa eine Minute zuzüglich der Geräteabfragen dauern. Den Startcode gleich nach der Vorschau verwenden, nur einmal starten und die Rückmeldung abwarten. Bei erfolgreicher Rücklesung zeigt das Schreibprotokoll „alle 16 Wörter identisch“, Anzahl der Prüfungen und Dauer.
+Tarifregel und Modus haben eigene Prüffristen. Die Bedienung kann daher insgesamt etwa eine Minute zuzüglich der Geräteabfragen dauern. Gleich nach der Vorschau einmal starten und die Rückmeldung abwarten. Bei erfolgreicher Rücklesung zeigt das Schreibprotokoll „alle 16 Wörter identisch“, Anzahl der Prüfungen und Dauer.
 
 ## Verzögerte Moduswechsel ab 0.2.3
 
