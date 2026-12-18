@@ -196,3 +196,20 @@ Der Saisontest simuliert die getrennten Schreibfreigaben, beide Wechselrichtunge
 ## Protokollgrundlage
 
 SOFAR G3, Tabellen V1.22 und V1.29 sowie Protokollbeschreibung V1.38. Funktionsumfang und Register können je nach Gerät und Firmware abweichen. Siehe [SOFAR Download Center](https://downloads.sofarsolar.eu/?_search=hyd) sowie die [Modbus-Spezifikation, Abschnitt 6.12](https://www.modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf#page=30) und den [Modbus User Guide](https://manuals.plus/m/2ee9b3a9462f202a1cef6555a4b137a25c9a733051cb8acf25a9c843dbfb73a7).
+
+## ❤️ Unterstützung
+
+Wenn dir dieses Projekt hilft, kannst du [die Weiterentwicklung über PayPal unterstützen](https://paypal.me/pesensie).
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://paypal.me/pesensie"><img src="imgs/paypal_logo.png" alt="Mit PayPal spenden" width="360"></a>
+    </td>
+    <td align="center">
+      <a href="https://paypal.me/pesensie"><img src="imgs/paypal_qr.png" alt="QR-Code zu PayPal.Me für @pesensie" width="132"></a>
+    </td>
+  </tr>
+</table>
+
+> ☕ Vielen Dank für deine Unterstützung!
